@@ -1,0 +1,6 @@
+{
+  "name": "Sulaiman Clinic Management System",
+  "description": "Premium login interface for a healthcare software system featuring role-based access, glassmorphism design, and multiple themes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
