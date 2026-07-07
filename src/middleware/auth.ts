@@ -23,7 +23,7 @@ export const requireAuth = async (
     req.user = decodedToken;
     next();
   } catch (error) {
-    console.error('Error verifying Firebase ID token:', error);
+    
     res.status(401).json({ error: 'Unauthorized: Invalid token' });
     return;
   }

@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { clsx } from 'clsx';
 import { ShieldAlert, Database, LogIn, FileEdit, Trash2, ShieldCheck, Activity, User } from 'lucide-react';
 import type { Theme } from '../types';
+import { useRealtimeUpdates } from '../hooks/useRealtimeUpdates';
 
 interface DbLog {
   id: number;
@@ -14,29 +15,34 @@ interface DbLog {
 }
 
 export function ActivityLogsView({ theme }: { theme: Theme }) {
-  const isLight = theme === 'light';
+  const isLight = theme === 'white';
   const [logs, setLogs] = useState<DbLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [filterModule, setFilterModule] = useState('all');
 
-  useEffect(() => {
-    async function fetchLogs() {
-      try {
-        const res = await fetch('/api/activity-logs');
-        if (res.ok) {
-          const data = await res.json();
-          setLogs(data);
-        }
-      } catch (err) {
-        console.error("Error loading activity logs:", err);
-      } finally {
-        setLoading(false);
+  async function fetchLogs() {
+    try {
+      const res = await fetch('/api/activity-logs');
+      if (res.ok) {
+        const data = await res.json();
+        setLogs(data);
       }
+    } catch (err) {
+      
+    } finally {
+      setLoading(false);
     }
+  }
+
+  useEffect(() => {
     fetchLogs();
   }, []);
 
-  const getLogIconAndStyle = (activity: string) => {
+  useRealtimeUpdates(['activity_logs'], () => {
+    fetchLogs();
+  });
+
+  const getLogIconAndStyle = useCallback((activity: string) => {
     const act = (activity || '').toLowerCase();
     if (act.includes('login success') || act.includes('logged in')) {
       return {
@@ -71,7 +77,7 @@ export function ActivityLogsView({ theme }: { theme: Theme }) {
       style: isLight ? "bg-blue-100 text-blue-600" : "bg-blue-500/20 text-blue-400",
       module: "System"
     };
-  };
+  }, [isLight]);
 
   const getRelativeTime = (isoString: string) => {
     try {
@@ -81,24 +87,24 @@ export function ActivityLogsView({ theme }: { theme: Theme }) {
       if (mins < 60) return `${mins}m ago`;
       const hrs = Math.floor(mins / 60);
       if (hrs < 24) return `${hrs}h ago`;
-      return new Date(isoString).toLocaleDateString(undefined, {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'});
+      return new Date(isoString).toLocaleDateString(undefined, {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true});
     } catch {
       return 'Recent';
     }
   };
 
-  const filteredLogs = logs.filter(log => {
+  const filteredLogs = useMemo(() => logs.filter(log => {
     if (filterModule === 'all') return true;
     const info = getLogIconAndStyle(log.activity);
     return info.module.toLowerCase() === filterModule.toLowerCase();
-  });
+  }), [logs, filterModule, getLogIconAndStyle]);
 
   return (
     <div className="flex flex-col gap-6 lg:gap-8 h-full">
       <div className="flex justify-between items-center">
         <div>
-          <h2 className={clsx("text-3xl font-display font-bold tracking-tight", isLight ? "text-slate-800" : "text-white")}>Activity Logs</h2>
-          <p className={clsx("text-sm mt-1", isLight ? "text-slate-500" : "text-slate-400")}>Database audit trail and system security events</p>
+          <h2 className={clsx("text-3xl font-display font-bold tracking-tight", isLight ? "text-black" : "text-white")}>Activity Logs</h2>
+          <p className={clsx("text-sm mt-1", isLight ? "text-black" : "text-slate-400")}>Database audit trail and system security events</p>
         </div>
         
         <div className="flex gap-2">
@@ -106,7 +112,7 @@ export function ActivityLogsView({ theme }: { theme: Theme }) {
             value={filterModule}
             onChange={(e) => setFilterModule(e.target.value)}
             className={clsx("text-sm rounded-xl px-4 py-2.5 outline-none font-medium border backdrop-blur-md cursor-pointer", 
-              isLight ? "bg-white/60 border-slate-200 text-slate-700" : "bg-slate-900/50 border-white/10 text-white"
+              isLight ? "bg-white border-slate-200 text-black" : "bg-slate-900/50 border-white/10 text-white"
             )}
           >
             <option value="all">All Modules</option>
@@ -119,11 +125,11 @@ export function ActivityLogsView({ theme }: { theme: Theme }) {
       </div>
 
       <div className={clsx("p-6 rounded-3xl border backdrop-blur-xl flex-1 flex flex-col min-h-[400px]", 
-        isLight ? "bg-white/60 border-white/80 shadow-slate-200/50" : "bg-white/5 border-white/10"
+        isLight ? "bg-white border-white/80 shadow-slate-200/50" : "bg-white/5 border-white/10"
       )}>
         <div className="flex items-center gap-3 mb-6">
           <Activity className={clsx("w-6 h-6", isLight ? "text-cyan-600" : "text-cyan-400")} />
-          <h3 className={clsx("text-lg font-bold font-display", isLight ? "text-slate-800" : "text-white")}>Recent System Activity</h3>
+          <h3 className={clsx("text-lg font-bold font-display", isLight ? "text-black" : "text-white")}>Recent System Activity</h3>
         </div>
 
         {loading ? (
@@ -134,7 +140,7 @@ export function ActivityLogsView({ theme }: { theme: Theme }) {
         ) : filteredLogs.length === 0 ? (
           <div className="flex-1 flex flex-col items-center justify-center text-slate-400 text-center p-8">
             <User className="w-12 h-12 text-slate-600 mb-3" />
-            <p className="text-sm font-semibold">No activity logs recorded yet</p>
+            <p className="text-sm font-semibold"></p>
             <p className="text-xs text-slate-500 mt-1">Actions performed by authenticated clinic users will populate here.</p>
           </div>
         ) : (
@@ -151,7 +157,7 @@ export function ActivityLogsView({ theme }: { theme: Theme }) {
                   
                   <div className="flex-1">
                     <div className="flex justify-between items-start mb-1">
-                      <h4 className={clsx("font-bold text-sm", isLight ? "text-slate-800" : "text-white")}>{log.activity}</h4>
+                      <h4 className={clsx("font-bold text-sm", isLight ? "text-black" : "text-white")}>{log.activity}</h4>
                       <span className={clsx("text-[10px] font-bold uppercase tracking-widest shrink-0 ml-4 text-slate-500")}>
                         {getRelativeTime(log.createdAt)}
                       </span>
@@ -159,11 +165,11 @@ export function ActivityLogsView({ theme }: { theme: Theme }) {
                     
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-xs font-medium text-slate-400">
                       <span>
-                        Role: <span className={isLight ? "text-slate-800 font-bold" : "text-slate-200 font-bold"}>{log.role || "Guest"}</span>
+                        Role: <span className={isLight ? "text-black font-bold" : "text-slate-200 font-bold"}>{log.role || "Guest"}</span>
                       </span>
                       <span className="w-1 h-1 bg-slate-700 rounded-full"></span>
                       <span>
-                        IP: <span className={isLight ? "text-slate-800" : "text-slate-200"}>{log.ipAddress}</span>
+                        IP: <span className={isLight ? "text-black" : "text-slate-200"}>{log.ipAddress}</span>
                       </span>
                       <span className="w-1 h-1 bg-slate-700 rounded-full"></span>
                       <span>

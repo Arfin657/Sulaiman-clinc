@@ -3,24 +3,47 @@ import * as dotenv from "dotenv";
 
 dotenv.config();
 
-const sqlHost = process.env.SQL_HOST;
-const sqlDbName = process.env.SQL_DB_NAME;
-const user = process.env.SQL_ADMIN_USER;
-const password = process.env.SQL_ADMIN_PASSWORD;
+const getDatabaseConnectionString = (): string => {
+  const candidates = [
+    process.env.DATABASE_URL,
+    process.env.VITE_SUPABASE_ANON_KEY,
+    process.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+  ];
+  
+  let rawStr = "";
+  for (const val of candidates) {
+    if (val && (val.startsWith("postgres://") || val.startsWith("postgresql://"))) {
+      rawStr = val;
+      break;
+    }
+  }
 
-if (!sqlHost) {
-  throw new Error("SQL_HOST must be set in environment variables.");
-}
-if (!sqlDbName) {
-  throw new Error("SQL_DB_NAME must be set in environment variables.");
-}
-if (!user) {
-  throw new Error("SQL_ADMIN_USER must be set in environment variables.");
-}
-if (!password) {
-  throw new Error("SQL_ADMIN_PASSWORD must be set in environment variables.");
-}
-console.log(`Using user: ${user} to connect to database.`);
+  if (!rawStr) return "";
+
+  try {
+    const protocolMatch = rawStr.match(/^(postgres(?:ql)?:\/\/)/);
+    if (!protocolMatch) return rawStr;
+    const protocol = protocolMatch[1];
+    const rest = rawStr.substring(protocol.length);
+
+    const lastAtIdx = rest.lastIndexOf('@');
+    if (lastAtIdx === -1) return rawStr;
+
+    const creds = rest.substring(0, lastAtIdx);
+    const hostPart = rest.substring(lastAtIdx + 1);
+
+    const colonIdx = creds.indexOf(':');
+    if (colonIdx === -1) return rawStr;
+
+    const username = creds.substring(0, colonIdx);
+    const password = creds.substring(colonIdx + 1);
+
+    const encodedPassword = password.includes('%') ? password : encodeURIComponent(password);
+    return `${protocol}${username}:${encodedPassword}@${hostPart}`;
+  } catch (e) {
+    return rawStr;
+  }
+};
 
 export default defineConfig({
   schema: "./src/db/schema.ts",
@@ -28,11 +51,7 @@ export default defineConfig({
   dialect: "postgresql",
   schemaFilter: ["public"],
   dbCredentials: {
-    host: sqlHost,
-    user: user,
-    password: password,
-    database: sqlDbName,
-    ssl: false,
+    url: getDatabaseConnectionString(),
   },
   verbose: true,
 });

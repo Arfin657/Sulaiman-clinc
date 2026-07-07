@@ -4,6 +4,21 @@
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --color-theme-primary: var(--theme-primary);
+  --color-theme-primary-hover: var(--theme-primary-hover);
+  --color-theme-primary-text: var(--theme-primary-text);
+  --color-theme-primary-bg: var(--theme-primary-bg);
+  --color-theme-primary-contrast: var(--theme-primary-contrast);
+  --color-theme-sidebar-bg: var(--theme-sidebar-bg);
+  --color-theme-sidebar-text: var(--theme-sidebar-text);
+  --color-theme-sidebar-border: var(--theme-sidebar-border);
+  --color-theme-sidebar-active-bg: var(--theme-sidebar-active-bg);
+  --color-theme-sidebar-active-text: var(--theme-sidebar-active-text);
+  --color-theme-header-bg: var(--theme-header-bg);
+  --color-theme-header-text: var(--theme-header-text);
+  --color-theme-header-border: var(--theme-header-border);
+  --color-theme-accent-bg: var(--theme-accent-bg);
+  --color-theme-ring: var(--theme-ring);
 }
 
 @layer utilities {
@@ -20,4 +35,51 @@
   .sidebar-scroll:hover::-webkit-scrollbar-thumb {
     background: rgba(148, 163, 184, 0.4);
   }
+}
+
+/* Global White Theme Override */
+body.theme-white {
+  color: #000000 !important;
+}
+
+body.theme-white * {
+  border-color: rgba(0, 0, 0, 0.1);
+}
+
+body.theme-white h1, 
+body.theme-white h2, 
+body.theme-white h3, 
+body.theme-white h4, 
+body.theme-white h5, 
+body.theme-white h6,
+body.theme-white p,
+body.theme-white span,
+body.theme-white div,
+body.theme-white td,
+body.theme-white th,
+body.theme-white label,
+body.theme-white input,
+body.theme-white textarea,
+body.theme-white select,
+body.theme-white svg {
+  color: #000000 !important;
+}
+
+body.theme-white button.bg-theme-primary,
+body.theme-white button.bg-theme-primary * {
+  /* Let buttons keep their contrast color */
+  color: var(--theme-primary-contrast) !important;
+}
+
+body.theme-white .bg-blue-600,
+body.theme-white .bg-blue-600 *,
+body.theme-white .bg-emerald-600,
+body.theme-white .bg-emerald-600 *,
+body.theme-white .bg-rose-600,
+body.theme-white .bg-rose-600 *,
+body.theme-white .bg-cyan-600,
+body.theme-white .bg-cyan-600 *,
+body.theme-white .bg-slate-800,
+body.theme-white .bg-slate-800 * {
+  color: #ffffff !important;
 }
