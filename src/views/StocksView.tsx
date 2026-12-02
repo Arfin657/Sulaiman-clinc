@@ -6,7 +6,7 @@ import { getThemeClasses } from '../utils/theme';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { format } from 'date-fns';
-import { drawPdfHeader } from '../utils/pdfGenerator';
+import { drawPdfHeader, generatePurchasePDF, generatePurchaseListPDF } from '../utils/pdfGenerator';
 import { useTheme } from '../context/ThemeContext';
 
 interface StocksViewProps {
@@ -29,10 +29,12 @@ export function StocksView({ theme, role, user }: StocksViewProps) {
   // Search and Filters
   const [searchQuery, setSearchQuery] = useState('');
   const deferredSearchQuery = useDeferredValue(searchQuery);
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
+  const [fromDate, setFromDate] = useState(format(new Date(), 'yyyy-MM-dd'));
+  const [toDate, setToDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [historyFromDate, setHistoryFromDate] = useState('');
   const [historyToDate, setHistoryToDate] = useState('');
+  const [appliedHistoryFromDate, setAppliedHistoryFromDate] = useState('');
+  const [appliedHistoryToDate, setAppliedHistoryToDate] = useState('');
 
   // Modals state
   const [showAddModal, setShowAddModal] = useState(false);
@@ -54,27 +56,31 @@ export function StocksView({ theme, role, user }: StocksViewProps) {
   // Purchase Form State
   const [showPurchaseForm, setShowPurchaseForm] = useState(false);
   const [editingPurchaseId, setEditingPurchaseId] = useState<number | null>(null);
-  const [supplierName, setSupplierName] = useState('');
+  const [gstAmount, setGstAmount] = useState("");
+  const [discountAmount, setDiscountAmount] = useState("");
   const [companyName, setCompanyName] = useState('');
   const [receivedDate, setReceivedDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [receivedTime, setReceivedTime] = useState('');
   const [deliveredBy, setDeliveredBy] = useState('');
-  const [vehicleNumber, setVehicleNumber] = useState('');
   const [invoiceNumber, setInvoiceNumber] = useState('');
-  const [remarks, setRemarks] = useState('');
-  const [purchaseItems, setPurchaseItems] = useState<{ id?: number, medicineId?: number, medicineName: string, medicineType: string, quantity: number, unitPrice: number, totalPrice: number }[]>([]);
+  const [purchaseItems, setPurchaseItems] = useState<{ id?: number, medicineId?: number, medicineName: string, medicineType: string, pack: string, quantity: number, expiryDate?: string, unitPrice: number, mrp: number, totalPrice: number }[]>([]);
 
   // Form Med Add for Purchases
   const [pMedName, setPMedName] = useState('');
   const [pMedType, setPMedType] = useState('Tablet');
+  const [pMedTypeOther, setPMedTypeOther] = useState('');
+  const [pMedPack, setPMedPack] = useState('');
   const [pMedQty, setPMedQty] = useState('');
   const [pMedPrice, setPMedPrice] = useState('');
+  const [pMedMrp, setPMedMrp] = useState('');
+  const [pMedExpiry, setPMedExpiry] = useState('');
 
   const [isLoading, setIsLoading] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
 
   useEffect(() => {
     fetchData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const fetchData = async () => {
@@ -92,7 +98,7 @@ export function StocksView({ theme, role, user }: StocksViewProps) {
       if (Array.isArray(purData)) setPurchases(purData);
       if (Array.isArray(histData)) setStockHistory(histData);
     } catch (e) {
-      console.error(e);
+      
     }
   };
 
@@ -138,10 +144,10 @@ export function StocksView({ theme, role, user }: StocksViewProps) {
         fetchData();
         setTimeout(() => setSuccessMsg(''), 3000);
       } else {
-        alert("Failed to create stock record.");
+        alert("Something went wrong. Please try again.");
       }
     } catch (e) {
-      console.error(e);
+      
     } finally {
       setIsLoading(false);
     }
@@ -162,31 +168,46 @@ export function StocksView({ theme, role, user }: StocksViewProps) {
     e.preventDefault();
     if (isLoading) return;
     if (!selectedMed) return;
+
+    const parsedStock = parseInt(medStock, 10) || 0;
+    const parsedGodownStock = parseInt(medGodownStock, 10) || 0;
+    const parsedPrice = parseFloat(medPrice) || 0;
+
+    if (parsedStock < 0 || parsedGodownStock < 0) {
+      alert("Stock values cannot be negative.");
+      return;
+    }
+
+    if (parsedPrice < 0) {
+      alert("Price cannot be negative.");
+      return;
+    }
+
     setIsLoading(true);
     try {
       const res = await fetch(`/api/medicines/${selectedMed.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          name: medName,
-          type: medType,
-          expiry: medExpiry || '2099-12-31',
-          price: parseFloat(medPrice) || 0,
-          stock: parseInt(medStock, 10) || 0,
-          godownStock: parseInt(medGodownStock, 10) || 0,
+          medicineName: medName.trim(),
+          medicineType: medType.trim(),
+          expiryDate: medExpiry || '2099-12-31',
+          mrpPrice: parsedPrice,
+          stockQuantity: parsedStock,
+          godownStock: parsedGodownStock,
           user: user
         })
       });
       if (res.ok) {
-        setSuccessMsg("Stock details modified successfully!");
+        setSuccessMsg("Medicine and stock updated successfully.");
         setShowEditModal(false);
         fetchData();
-        setTimeout(() => setSuccessMsg(''), 3000);
+        setTimeout(() => setSuccessMsg(''), 4000);
       } else {
-        alert("Failed to update stock record.");
+        alert("Something went wrong. Please try again.");
       }
     } catch (e) {
-      console.error(e);
+      
     } finally {
       setIsLoading(false);
     }
@@ -205,10 +226,10 @@ export function StocksView({ theme, role, user }: StocksViewProps) {
         fetchData();
         setTimeout(() => setSuccessMsg(''), 3000);
       } else {
-        alert("Failed to delete stock record.");
+        alert("Something went wrong. Please try again.");
       }
     } catch (e) {
-      console.error(e);
+      
     }
   };
 
@@ -249,10 +270,10 @@ export function StocksView({ theme, role, user }: StocksViewProps) {
         setTimeout(() => setSuccessMsg(''), 3000);
       } else {
         const errData = await res.json();
-        alert(errData.error || "Failed to transfer stock.");
+        alert("Something went wrong. Please try again.");
       }
     } catch (e) {
-      console.error(e);
+      
     } finally {
       setIsLoading(false);
     }
@@ -261,7 +282,8 @@ export function StocksView({ theme, role, user }: StocksViewProps) {
   const handleAddPurchaseItem = () => {
     if (!pMedName || !pMedQty) return;
     const qty = parseInt(pMedQty, 10);
-    const price = parseFloat(pMedPrice) || 0;
+    const mrp = parseFloat(pMedMrp) || 0;
+    const productAmt = parseFloat(pMedPrice) || 0;
     
     // Check if medicine already exists to match ID
     const matchingMed = medicines.find(m => m.medicineName.toLowerCase() === pMedName.toLowerCase());
@@ -269,14 +291,42 @@ export function StocksView({ theme, role, user }: StocksViewProps) {
     setPurchaseItems([...purchaseItems, {
       medicineId: matchingMed?.id,
       medicineName: pMedName,
-      medicineType: pMedType,
+      medicineType: pMedType === 'Others' && pMedTypeOther ? pMedTypeOther : pMedType,
+      pack: pMedPack,
       quantity: qty,
-      unitPrice: price,
-      totalPrice: qty * price
+      expiryDate: pMedExpiry || (matchingMed?.expiryDate ? format(new Date(matchingMed.expiryDate), 'yyyy-MM-dd') : ''),
+      unitPrice: productAmt / (qty || 1),
+      mrp: mrp,
+      totalPrice: productAmt
     }]);
     setPMedName('');
+    setPMedTypeOther('');
+    setPMedPack('');
     setPMedQty('');
     setPMedPrice('');
+    setPMedMrp('');
+    setPMedExpiry('');
+  };
+
+  const handleEditPurchaseItem = (index: number) => {
+    const item = purchaseItems[index];
+    setPMedName(item.medicineName);
+    if (['Tablet', 'Syrup', 'Injection', 'Capsule', 'Drops', 'Cream', 'Ointment', 'Powder', 'Soap'].includes(item.medicineType)) {
+      setPMedType(item.medicineType);
+      setPMedTypeOther('');
+    } else {
+      setPMedType('Others');
+      setPMedTypeOther(item.medicineType);
+    }
+    setPMedPack(item.pack || '');
+    setPMedQty(item.quantity.toString());
+    setPMedPrice(item.totalPrice.toString());
+    setPMedMrp(item.mrp ? item.mrp.toString() : '');
+    setPMedExpiry(item.expiryDate || '');
+    
+    const updated = [...purchaseItems];
+    updated.splice(index, 1);
+    setPurchaseItems(updated);
   };
 
   const handleRemovePurchaseItem = (index: number) => {
@@ -289,7 +339,18 @@ export function StocksView({ theme, role, user }: StocksViewProps) {
     e.preventDefault();
     if (isLoading) return;
     setIsLoading(true);
-    const totalAmount = purchaseItems.reduce((sum, item) => sum + item.totalPrice, 0);
+    const gstValCheck = parseFloat(gstAmount) || 0;
+    const discountValCheck = parseFloat(discountAmount) || 0;
+    const subTotalCheck = purchaseItems.reduce((sum, item) => sum + item.totalPrice, 0);
+    if (gstValCheck < 0) { alert("GST Amount cannot be negative."); setIsLoading(false); return; }
+    if (discountValCheck < 0) { alert("Discount Amount cannot be negative."); setIsLoading(false); return; }
+    if (discountValCheck > subTotalCheck + gstValCheck) { alert("Discount Amount cannot exceed Product Subtotal plus GST Amount."); setIsLoading(false); return; }
+
+    const subTotal = purchaseItems.reduce((sum, item) => sum + item.totalPrice, 0);
+    const gstVal = parseFloat(gstAmount) || 0;
+    const discountVal = parseFloat(discountAmount) || 0;
+    const totalAmount = subTotal + gstVal - discountVal;
+    if (totalAmount < 0) { alert("Total Amount cannot be negative."); setIsLoading(false); return; }
 
     try {
       const url = editingPurchaseId ? `/api/purchases/${editingPurchaseId}` : '/api/purchases';
@@ -299,15 +360,14 @@ export function StocksView({ theme, role, user }: StocksViewProps) {
         method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          supplierName,
           companyName,
           receivedDate,
           receivedTime,
           deliveredBy,
-          vehicleNumber,
           invoiceNumber,
           totalAmount,
-          remarks,
+          gstAmount: gstVal,
+          discountAmount: discountVal,
           items: purchaseItems,
           createdBy: user?.id,
           user
@@ -315,22 +375,21 @@ export function StocksView({ theme, role, user }: StocksViewProps) {
       });
 
       if (res.ok) {
-        setSuccessMsg(editingPurchaseId ? "Purchase entry updated successfully!" : "Purchase entry saved successfully!");
+        setSuccessMsg(editingPurchaseId ? "Purchase entry updated successfully!" : "Purchase entry saved successfully.");
         setTimeout(() => setSuccessMsg(''), 3000);
         setShowPurchaseForm(false);
         setEditingPurchaseId(null);
-        setSupplierName('');
         setCompanyName('');
         setReceivedTime('');
         setDeliveredBy('');
-        setVehicleNumber('');
         setInvoiceNumber('');
-        setRemarks('');
+        setGstAmount('');
+        setDiscountAmount('');
         setPurchaseItems([]);
         fetchData();
       }
     } catch (e) {
-      console.error(e);
+      
     } finally {
       setIsLoading(false);
     }
@@ -338,21 +397,23 @@ export function StocksView({ theme, role, user }: StocksViewProps) {
 
   const handleEditPurchase = (purchase: any) => {
     setEditingPurchaseId(purchase.id);
-    setSupplierName(purchase.supplierName);
     setCompanyName(purchase.companyName || '');
     setReceivedDate(purchase.receivedDate ? format(new Date(purchase.receivedDate), 'yyyy-MM-dd') : '');
     setReceivedTime(purchase.receivedTime || '');
     setDeliveredBy(purchase.deliveredBy);
-    setVehicleNumber(purchase.vehicleNumber || '');
     setInvoiceNumber(purchase.invoiceNumber);
-    setRemarks(purchase.remarks || '');
+    setGstAmount(purchase.gstAmount || "");
+    setDiscountAmount(purchase.discountAmount || "");
     setPurchaseItems(purchase.items?.map((item: any) => ({
       id: item.id,
       medicineId: item.medicineId,
       medicineName: item.medicineName,
       medicineType: item.medicineType,
+      pack: item.pack || '',
       quantity: item.quantity,
+      expiryDate: item.expiryDate ? format(new Date(item.expiryDate), 'yyyy-MM-dd') : '',
       unitPrice: parseFloat(item.unitPrice || '0'),
+      mrp: parseFloat(item.mrp || item.unitPrice || '0'),
       totalPrice: parseFloat(item.totalPrice || '0')
     })) || []);
     setShowPurchaseForm(true);
@@ -370,10 +431,10 @@ export function StocksView({ theme, role, user }: StocksViewProps) {
         fetchData();
         setTimeout(() => setSuccessMsg(''), 3000);
       } else {
-        alert("Failed to delete purchase record.");
+        alert("Something went wrong. Please try again.");
       }
     } catch (e) {
-      console.error(e);
+      
     }
   };
 
@@ -402,7 +463,7 @@ export function StocksView({ theme, role, user }: StocksViewProps) {
 
       doc.save(`${title.replace(/\s+/g, '_').toLowerCase()}.pdf`);
     } catch (e) {
-      console.error(e);
+      
     }
   };
 
@@ -427,7 +488,7 @@ export function StocksView({ theme, role, user }: StocksViewProps) {
   const filteredPurchases = useMemo(() => purchases.filter(p => {
     let match = true;
     if (deferredSearchQuery) {
-      match = match && (p.invoiceNumber?.toLowerCase().includes(deferredSearchQuery.toLowerCase()) || p.supplierName?.toLowerCase().includes(deferredSearchQuery.toLowerCase()));
+      match = match && (p.invoiceNumber?.toLowerCase().includes(deferredSearchQuery.toLowerCase()) || p.companyName?.toLowerCase().includes(deferredSearchQuery.toLowerCase()));
     }
     const pDate = format(new Date(p.receivedDate), 'yyyy-MM-dd');
     
@@ -459,10 +520,15 @@ export function StocksView({ theme, role, user }: StocksViewProps) {
       match = match && (h.medicineName?.toLowerCase().includes(deferredSearchQuery.toLowerCase()) || h.userName?.toLowerCase().includes(deferredSearchQuery.toLowerCase()));
     }
     const hDate = format(new Date(h.createdAt), 'yyyy-MM-dd');
-    if (historyFromDate && hDate < historyFromDate) match = false;
-    if (historyToDate && hDate > historyToDate) match = false;
+    if (appliedHistoryFromDate || appliedHistoryToDate) {
+      if (appliedHistoryFromDate && hDate < appliedHistoryFromDate) match = false;
+      if (appliedHistoryToDate && hDate > appliedHistoryToDate) match = false;
+    } else {
+      const today = format(new Date(), 'yyyy-MM-dd');
+      if (hDate !== today) match = false;
+    }
     return match;
-  }), [stockHistory, deferredSearchQuery, historyFromDate, historyToDate]);
+  }), [stockHistory, deferredSearchQuery, appliedHistoryFromDate, appliedHistoryToDate]);
 
   // Pagination logic
   const [currentPage, setCurrentPage] = useState(1);
@@ -470,7 +536,7 @@ export function StocksView({ theme, role, user }: StocksViewProps) {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [activeTab, deferredSearchQuery, fromDate, toDate, historyFromDate, historyToDate]);
+  }, [activeTab, deferredSearchQuery, fromDate, toDate, appliedHistoryFromDate, appliedHistoryToDate]);
 
   const getPaginated = (list: any[]) => {
     const totalPages = Math.max(1, Math.ceil(list.length / itemsPerPage));
@@ -569,7 +635,7 @@ export function StocksView({ theme, role, user }: StocksViewProps) {
 
       {/* Selector and Search */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="w-full max-w-xs">
+        <div className="w-full md:max-w-xs">
           <label className={clsx("block mb-1 text-xs font-bold uppercase", isLight ? "text-black" : "text-slate-400")}>Select Module</label>
           <select
             value={activeTab}
@@ -586,7 +652,7 @@ export function StocksView({ theme, role, user }: StocksViewProps) {
           </select>
         </div>
 
-        <div className="w-full max-w-sm">
+        <div className="w-full md:max-w-sm">
           <label className={clsx("block mb-1 text-xs font-bold uppercase", isLight ? "text-black" : "text-slate-400")}>Search records</label>
           <div className="relative">
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -944,7 +1010,16 @@ export function StocksView({ theme, role, user }: StocksViewProps) {
                 <input type="date" value={historyFromDate} onChange={e=>setHistoryFromDate(e.target.value)} className={clsx(inputClass, "w-auto py-2")} title="From Date" />
                 <input type="date" value={historyToDate} onChange={e=>setHistoryToDate(e.target.value)} className={clsx(inputClass, "w-auto py-2")} title="To Date" />
                 <button 
-                  onClick={() => handleDownloadPDF('Stock History', ['Medicine Name', 'Action Type', 'Updated Field', 'Old Value', 'New Value', 'Updated By', 'Role', 'Date', 'Time'], filteredHistory.map(h => [h.medicineName || 'N/A', h.action || 'Edit', h.updatedField || 'Stock', h.previousValue?.toString() || '-', h.newValue?.toString() || '-', h.userName, h.userRole, format(new Date(h.createdAt), 'dd-MM-yyyy'), format(new Date(h.createdAt), 'hh:mm a')]))}
+                  onClick={() => {
+                    setAppliedHistoryFromDate(historyFromDate);
+                    setAppliedHistoryToDate(historyToDate);
+                  }}
+                  className={clsx(btnClass, "px-4")}
+                >
+                  Search
+                </button>
+                <button 
+                  onClick={() => handleDownloadPDF('Stock History', ['Medicine Name', 'Action', 'Old Stock', 'New Stock', 'Updated By', 'Role', 'Date', 'Time'], filteredHistory.map(h => [h.medicineName || 'N/A', h.action || 'Edit', h.previousValue?.toString() || '-', h.newValue?.toString() || '-', h.userName, h.userRole, format(new Date(h.createdAt), 'dd-MM-yyyy'), format(new Date(h.createdAt), 'hh:mm a')]))}
                   className={btnClass}
                 >
                   <Download className="w-4 h-4" /> Download PDF
@@ -954,12 +1029,17 @@ export function StocksView({ theme, role, user }: StocksViewProps) {
             <div className="overflow-x-auto border rounded-2xl border-black/5 dark:border-white/10">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className={clsx("text-xs uppercase tracking-widest border-b", isLight ? "text-black border-slate-200 bg-slate-50" : "text-slate-400 border-white/10 bg-black/10")}>
+                  <tr className={clsx("text-xs uppercase tracking-widest border-b whitespace-nowrap", isLight ? "text-black border-slate-200 bg-slate-50" : "text-slate-400 border-white/10 bg-black/10")}>
                     <th className="p-4 font-semibold">Medicine Name</th>
-                    <th className="p-4 font-semibold">Action Type</th>
                     <th className="p-4 font-semibold">Updated Field</th>
                     <th className="p-4 font-semibold">Old Value</th>
                     <th className="p-4 font-semibold">New Value</th>
+                    <th className="p-4 font-semibold">Old Pharmacy Stock</th>
+                    <th className="p-4 font-semibold">New Pharmacy Stock</th>
+                    <th className="p-4 font-semibold">Old Godown Stock</th>
+                    <th className="p-4 font-semibold">New Godown Stock</th>
+                    <th className="p-4 font-semibold">Old Total Stock</th>
+                    <th className="p-4 font-semibold">New Total Stock</th>
                     <th className="p-4 font-semibold">Updated By</th>
                     <th className="p-4 font-semibold">Role</th>
                     <th className="p-4 font-semibold">Date</th>
@@ -968,12 +1048,17 @@ export function StocksView({ theme, role, user }: StocksViewProps) {
                 </thead>
                 <tbody className={clsx("text-sm", isLight ? "text-black" : "text-slate-300")}>
                   {paginatedHistory.paginatedList.map(h => (
-                    <tr key={h.id} className={clsx("border-b last:border-0", isLight ? "border-slate-100 hover:bg-slate-50" : "border-white/5 hover:bg-white/5")}>
+                    <tr key={h.id} className={clsx("border-b last:border-0 whitespace-nowrap", isLight ? "border-slate-100 hover:bg-slate-50" : "border-white/5 hover:bg-white/5")}>
                       <td className="p-4 font-bold">{h.medicineName || 'N/A'}</td>
-                      <td className="p-4 font-semibold text-cyan-400">{h.action || 'Edit'}</td>
-                      <td className="p-4 text-xs font-semibold">{h.updatedField || 'Stock'}</td>
+                      <td className="p-4 font-semibold text-cyan-400">{h.updatedField || h.action || 'Edit'}</td>
                       <td className="p-4 font-bold text-orange-500">{h.previousValue !== undefined ? h.previousValue : '-'}</td>
                       <td className="p-4 font-bold text-emerald-500">{h.newValue !== undefined ? h.newValue : '-'}</td>
+                      <td className="p-4 font-mono">{h.oldPharmacyStock !== null && h.oldPharmacyStock !== undefined ? h.oldPharmacyStock : '-'}</td>
+                      <td className="p-4 font-mono">{h.newPharmacyStock !== null && h.newPharmacyStock !== undefined ? h.newPharmacyStock : '-'}</td>
+                      <td className="p-4 font-mono">{h.oldGodownStock !== null && h.oldGodownStock !== undefined ? h.oldGodownStock : '-'}</td>
+                      <td className="p-4 font-mono">{h.newGodownStock !== null && h.newGodownStock !== undefined ? h.newGodownStock : '-'}</td>
+                      <td className="p-4 font-mono">{h.oldTotalStock !== null && h.oldTotalStock !== undefined ? h.oldTotalStock : '-'}</td>
+                      <td className="p-4 font-mono">{h.newTotalStock !== null && h.newTotalStock !== undefined ? h.newTotalStock : '-'}</td>
                       <td className="p-4 font-bold">{h.userName}</td>
                       <td className="p-4 text-xs font-semibold uppercase">{h.userRole}</td>
                       <td className="p-4 text-xs text-slate-400">{format(new Date(h.createdAt), 'dd-MM-yyyy')}</td>
@@ -981,7 +1066,7 @@ export function StocksView({ theme, role, user }: StocksViewProps) {
                     </tr>
                   ))}
                   {filteredHistory.length === 0 && (
-                    <tr><td colSpan={9} className="p-8 text-center text-slate-500">No stock history records found.</td></tr>
+                    <tr><td colSpan={14} className="p-8 text-center text-slate-500">No stock history records found.</td></tr>
                   )}
                 </tbody>
               </table>
@@ -999,8 +1084,16 @@ export function StocksView({ theme, role, user }: StocksViewProps) {
                   <div className="flex flex-wrap gap-2 items-center">
                     <input type="date" value={fromDate} onChange={e=>setFromDate(e.target.value)} className={clsx(inputClass, "w-auto py-2")} title="From Date" />
                     <input type="date" value={toDate} onChange={e=>setToDate(e.target.value)} className={clsx(inputClass, "w-auto py-2")} title="To Date" />
+                    {(fromDate !== '' || toDate !== '') && (
+                      <button 
+                        onClick={() => { setFromDate(''); setToDate(''); }} 
+                        className={clsx(btnClass, "bg-slate-500 hover:bg-slate-600")}
+                      >
+                        All Purchases
+                      </button>
+                    )}
                     <button 
-                      onClick={() => handleDownloadPDF('Purchases', ['Invoice No', 'Supplier', 'Company', 'Date/Time'], filteredPurchases.map(p => [p.invoiceNumber, p.supplierName, p.companyName || 'N/A', `${format(new Date(p.receivedDate), 'dd MMM yyyy')} ${((t) => { if (!t) return ''; const [h, m] = t.split(':'); const date = new Date(); date.setHours(parseInt(h, 10)); date.setMinutes(parseInt(m, 10)); return date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }); })(p.receivedTime)}`]))}
+                      onClick={() => generatePurchaseListPDF(filteredPurchases, logoUrl || '')}
                       className={btnClass}
                     >
                       <Download className="w-4 h-4" /> PDF Download
@@ -1014,53 +1107,60 @@ export function StocksView({ theme, role, user }: StocksViewProps) {
                 <div className="space-y-4">
                   {paginatedPurchases.paginatedList.map(p => (
                     <div key={p.id} className={clsx("p-4 border rounded-xl", isLight ? "border-slate-200 bg-white" : "border-white/10 bg-slate-900/40")}>
-                      <div className="flex justify-between items-start gap-4 flex-wrap border-b border-slate-500/10 pb-3 mb-3">
-                        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 flex-1">
-                          <div><p className="text-xs text-slate-500 font-bold uppercase mb-1">Invoice Number</p><p className="font-bold text-cyan-500">{p.invoiceNumber}</p></div>
-                          <div><p className="text-xs text-slate-500 font-bold uppercase mb-1">Supplier Name</p><p className="font-bold">{p.supplierName}</p></div>
-                          <div><p className="text-xs text-slate-500 font-bold uppercase mb-1">Company Name</p><p className="font-bold">{p.companyName || 'N/A'}</p></div>
-                          <div><p className="text-xs text-slate-500 font-bold uppercase mb-1">Received Date & Time</p><p className="font-medium">{format(new Date(p.receivedDate), 'dd MMM yyyy')} {((t) => { if (!t) return ''; const [h, m] = t.split(':'); const date = new Date(); date.setHours(parseInt(h, 10)); date.setMinutes(parseInt(m, 10)); return date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }); })(p.receivedTime)}</p></div>
-                          <div><p className="text-xs text-slate-500 font-bold uppercase mb-1">Delivered By</p><p className="font-medium">{p.deliveredBy}</p></div>
-                          <div><p className="text-xs text-slate-500 font-bold uppercase mb-1">Vehicle Number</p><p className="font-medium">{p.vehicleNumber || 'N/A'}</p></div>
-                          <div><p className="text-xs text-slate-500 font-bold uppercase mb-1">Remarks</p><p className="font-medium">{p.remarks || 'None'}</p></div>
-                          <div><p className="text-xs text-slate-500 font-bold uppercase mb-1">Total Amount</p><p className="font-bold text-emerald-500">₹{parseFloat(p.totalAmount || '0').toFixed(2)}</p></div>
+                      <div className="flex flex-col xl:flex-row justify-between items-start gap-4 border-b border-slate-500/10 pb-4 mb-4">
+                        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-4 w-full xl:flex-1">
+                          <div className="flex flex-col"><p className="text-xs text-slate-500 font-bold uppercase mb-1">Company Name</p><p className="font-bold text-sm break-words">{p.companyName || 'N/A'}</p></div>
+                          <div className="flex flex-col"><p className="text-xs text-slate-500 font-bold uppercase mb-1">Invoice Number</p><p className="font-bold text-sm text-cyan-500 break-words">{p.invoiceNumber}</p></div>
+                          <div className="flex flex-col"><p className="text-xs text-slate-500 font-bold uppercase mb-1">Received Date</p><p className="font-medium text-sm">{format(new Date(p.receivedDate), 'dd MMM yyyy')}</p></div>
+                          <div className="flex flex-col"><p className="text-xs text-slate-500 font-bold uppercase mb-1">Received Time</p><p className="font-medium text-sm">{((t) => { if (!t) return 'N/A'; const [h, m] = t.split(':'); const date = new Date(); date.setHours(parseInt(h, 10)); date.setMinutes(parseInt(m, 10)); return date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }); })(p.receivedTime)}</p></div>
+                          <div className="flex flex-col"><p className="text-xs text-slate-500 font-bold uppercase mb-1">Delivered By</p><p className="font-medium text-sm break-words">{p.deliveredBy || 'N/A'}</p></div>
                         </div>
-                        {role === 'admin' && (
-                          <div className="flex gap-2 self-start">
-                            <button onClick={() => handleEditPurchase(p)} className={editBtnClass}>
-                              <Edit className="w-3.5 h-3.5" /> Edit
-                            </button>
-                            <button onClick={() => handleDeletePurchase(p.id, p.invoiceNumber)} className={dangerBtnClass}>
-                              <Trash2 className="w-3.5 h-3.5" /> Delete
-                            </button>
-                          </div>
-                        )}
+                        <div className="flex flex-wrap sm:flex-nowrap gap-2 w-full xl:w-auto mt-2 xl:mt-0">
+                          <button onClick={() => generatePurchasePDF(p, logoUrl || '')} className={clsx(btnClass, "flex-1 sm:flex-none justify-center px-4 py-2 text-xs bg-cyan-500/10 text-cyan-500 hover:bg-cyan-500/20")}>
+                            <Download className="w-3.5 h-3.5" /> PDF
+                          </button>
+                          {role === 'admin' && (
+                            <>
+                              <button onClick={() => handleEditPurchase(p)} className={clsx(editBtnClass, "flex-1 sm:flex-none justify-center px-4 py-2")}>
+                                <Edit className="w-3.5 h-3.5" /> Edit
+                              </button>
+                              <button onClick={() => handleDeletePurchase(p.id, p.invoiceNumber)} className={clsx(dangerBtnClass, "flex-1 sm:flex-none justify-center px-4 py-2")}>
+                                <Trash2 className="w-3.5 h-3.5" /> Delete
+                              </button>
+                            </>
+                          )}
+                        </div>
                       </div>
                       
-                      <div className="pt-2">
+                      <div className="pt-2 overflow-x-auto">
                         <h4 className="text-xs font-bold uppercase mb-2 text-slate-400">Medicine Details</h4>
-                        <table className="w-full text-left text-xs">
+                        <table className="w-full text-left text-xs whitespace-nowrap">
                           <thead>
                             <tr className="border-b border-slate-500/20 uppercase tracking-widest text-slate-500">
-                              <th className="py-2">Medicine Name</th>
-                              <th className="py-2">Type</th>
-                              <th className="py-2">Quantity</th>
-                              <th className="py-2">Unit Price</th>
-                              <th className="py-2">Total Price</th>
+                              <th className="py-2 pr-4">Medicine Name</th>
+                              <th className="py-2 pr-4">Type</th>
+                              <th className="py-2 pr-4">Pack</th>
+                              <th className="py-2 pr-4">Quantity</th>
+                              <th className="py-2 pr-4">MRP</th>
+                              <th className="py-2 pr-4">Product Amount</th>
                             </tr>
                           </thead>
                           <tbody>
                             {p.items?.map((i: any) => (
                               <tr key={i.id} className="border-b border-slate-500/10 last:border-0">
-                                <td className="py-2 font-bold">{i.medicineName}</td>
-                                <td className="py-2">{i.medicineType}</td>
-                                <td className="py-2 font-bold text-orange-400">{i.quantity}</td>
-                                <td className="py-2">₹{parseFloat(i.unitPrice || '0').toFixed(2)}</td>
-                                <td className="py-2 font-bold">₹{parseFloat(i.totalPrice || '0').toFixed(2)}</td>
+                                <td className="py-2 pr-4 font-bold">{i.medicineName}</td>
+                                <td className="py-2 pr-4">{i.medicineType}</td>
+                                <td className="py-2 pr-4">{i.pack || 'N/A'}</td>
+                                <td className="py-2 pr-4 font-bold text-orange-400">{i.quantity}</td>
+                                <td className="py-2 pr-4">₹{parseFloat(i.mrp || i.unitPrice || '0').toFixed(2)}</td>
+                                <td className="py-2 pr-4 font-bold">₹{parseFloat(i.totalPrice || '0').toFixed(2)}</td>
                               </tr>
                             ))}
                           </tbody>
                         </table>
+                      </div>
+                      <div className="flex justify-end pt-4 border-t border-slate-500/10 mt-2">
+                        <p className="text-sm font-bold">Grand Total: <span className="text-emerald-500">₹{parseFloat(p.totalAmount || '0').toFixed(2)}</span></p>
                       </div>
                     </div>
                   ))}
@@ -1083,19 +1183,16 @@ export function StocksView({ theme, role, user }: StocksViewProps) {
                 
                 <form onSubmit={handleSavePurchase} className="space-y-6">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div><label className={labelClass}>Supplier Name</label><input required value={supplierName} onChange={e=>setSupplierName(e.target.value)} className={inputClass} /></div>
                     <div><label className={labelClass}>Company Name</label><input value={companyName} onChange={e=>setCompanyName(e.target.value)} className={inputClass} /></div>
                     <div><label className={labelClass}>Received Date</label><input required type="date" value={receivedDate} onChange={e=>setReceivedDate(e.target.value)} className={inputClass} /></div>
                     <div><label className={labelClass}>Received Time</label><input required type="time" value={receivedTime} onChange={e=>setReceivedTime(e.target.value)} className={inputClass} /></div>
                     <div><label className={labelClass}>Delivered By</label><input required value={deliveredBy} onChange={e=>setDeliveredBy(e.target.value)} className={inputClass} /></div>
-                    <div><label className={labelClass}>Vehicle Number</label><input value={vehicleNumber} onChange={e=>setVehicleNumber(e.target.value)} className={inputClass} /></div>
                     <div><label className={labelClass}>Invoice Number</label><input required value={invoiceNumber} onChange={e=>setInvoiceNumber(e.target.value)} className={inputClass} /></div>
-                    <div><label className={labelClass}>Remarks</label><input value={remarks} onChange={e=>setRemarks(e.target.value)} className={inputClass} /></div>
                   </div>
 
                   <div className="p-4 rounded-xl border border-dashed border-cyan-500/50 bg-cyan-500/5">
                     <h3 className="font-bold mb-4 text-cyan-500">Add Medicine Details</h3>
-                    <div className="grid grid-cols-1 md:grid-cols-5 gap-2 items-end">
+                    <div className="grid grid-cols-1 md:grid-cols-8 gap-2 items-end">
                       <div className="md:col-span-2">
                         <label className="block text-xs uppercase font-bold text-slate-500 mb-1">Medicine Name</label>
                         <input value={pMedName} onChange={e=>setPMedName(e.target.value)} className={inputClass} placeholder="Name" />
@@ -1103,20 +1200,40 @@ export function StocksView({ theme, role, user }: StocksViewProps) {
                       <div>
                         <label className="block text-xs uppercase font-bold text-slate-500 mb-1">Type</label>
                         <select value={pMedType} onChange={e=>setPMedType(e.target.value)} className={inputClass}>
-                          {['Tablet', 'Syrup', 'Injection', 'Capsule', 'Drops', 'Cream', 'Ointment', 'Powder', 'Others'].map(t => (
+                          {['Tablet', 'Syrup', 'Injection', 'Capsule', 'Drops', 'Cream', 'Ointment', 'Powder', 'Soap', 'Others'].map(t => (
                             <option key={t} value={t}>{t}</option>
                           ))}
                         </select>
+                        {pMedType === 'Others' && (
+                          <input 
+                            value={pMedTypeOther} 
+                            onChange={e=>setPMedTypeOther(e.target.value)} 
+                            className={clsx(inputClass, "mt-2")} 
+                            placeholder="Enter custom type" 
+                          />
+                        )}
+                      </div>
+                      <div>
+                        <label className="block text-xs uppercase font-bold text-slate-500 mb-1">Pack</label>
+                        <input value={pMedPack} onChange={e=>setPMedPack(e.target.value)} className={inputClass} placeholder="e.g. 10s" />
                       </div>
                       <div>
                         <label className="block text-xs uppercase font-bold text-slate-500 mb-1">Quantity</label>
                         <input type="number" value={pMedQty} onChange={e=>setPMedQty(e.target.value)} className={inputClass} placeholder="Qty" />
                       </div>
                       <div>
-                        <label className="block text-xs uppercase font-bold text-slate-500 mb-1">Unit Price (₹)</label>
-                        <input type="number" step="0.01" value={pMedPrice} onChange={e=>setPMedPrice(e.target.value)} className={inputClass} placeholder="Price" />
+                        <label className="block text-xs uppercase font-bold text-slate-500 mb-1">Expiry Date</label>
+                        <input type="date" value={pMedExpiry} onChange={e=>setPMedExpiry(e.target.value)} className={inputClass} />
                       </div>
-                      <div className="md:col-span-5 flex justify-end mt-2">
+                      <div>
+                        <label className="block text-xs uppercase font-bold text-slate-500 mb-1">Product Amount (₹)</label>
+                        <input type="number" step="0.01" value={pMedPrice} onChange={e=>setPMedPrice(e.target.value)} className={inputClass} placeholder="Amount" />
+                      </div>
+                      <div>
+                        <label className="block text-xs uppercase font-bold text-slate-500 mb-1">MRP (₹)</label>
+                        <input type="number" step="0.01" value={pMedMrp} onChange={e=>setPMedMrp(e.target.value)} className={inputClass} placeholder="MRP" />
+                      </div>
+                      <div className="md:col-span-8 flex justify-end mt-2">
                         <button type="button" onClick={handleAddPurchaseItem} className={btnClass}>
                           <Plus className="w-4 h-4" /> Add Item
                         </button>
@@ -1124,41 +1241,102 @@ export function StocksView({ theme, role, user }: StocksViewProps) {
                     </div>
 
                     {purchaseItems.length > 0 && (
-                      <div className="mt-6 border border-white/10 rounded-xl overflow-x-auto">
-                        <table className="w-full text-left text-sm">
-                          <thead className="bg-black/20 text-xs uppercase tracking-widest text-slate-400">
-                            <tr>
-                              <th className="p-3">Medicine</th>
-                              <th className="p-3">Type</th>
-                              <th className="p-3">Qty</th>
-                              <th className="p-3">Unit Price</th>
-                              <th className="p-3">Total</th>
-                              <th className="p-3"></th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {purchaseItems.map((item, idx) => (
-                              <tr key={idx} className="border-t border-white/10">
-                                <td className="p-3 font-bold">{item.medicineName}</td>
-                                <td className="p-3">{item.medicineType}</td>
-                                <td className="p-3">{item.quantity}</td>
-                                <td className="p-3">₹{item.unitPrice.toFixed(2)}</td>
-                                <td className="p-3">₹{item.totalPrice.toFixed(2)}</td>
-                                <td className="p-3 text-right">
-                                  <button type="button" onClick={() => handleRemovePurchaseItem(idx)} className="text-red-400 p-1 hover:bg-red-400/10 rounded">
-                                    <Trash2 className="w-4 h-4" />
-                                  </button>
-                                </td>
+                      <>
+                        <div className="mt-6 border border-white/10 rounded-xl overflow-x-auto">
+                          <table className="w-full text-left text-sm whitespace-nowrap">
+                            <thead className="bg-black/20 text-xs uppercase tracking-widest text-slate-400">
+                              <tr>
+                                <th className="p-3">S.No</th>
+                                <th className="p-3">Medicine Name</th>
+                                <th className="p-3">Medicine Type</th>
+                                <th className="p-3">Pack</th>
+                                <th className="p-3">Quantity</th>
+                                <th className="p-3">Expiry Date</th>
+                                <th className="p-3">MRP</th>
+                                <th className="p-3">Product Amount</th>
+                                <th className="p-3"></th>
                               </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
+                            </thead>
+                            <tbody>
+                              {purchaseItems.map((item, idx) => (
+                                <tr key={idx} className="border-t border-white/10">
+                                  <td className="p-3 font-bold">{idx + 1}</td>
+                                  <td className="p-3 font-bold">{item.medicineName}</td>
+                                  <td className="p-3">{item.medicineType}</td>
+                                  <td className="p-3">{item.pack || 'N/A'}</td>
+                                  <td className="p-3">{item.quantity}</td>
+                                  <td className="p-3">{item.expiryDate ? format(new Date(item.expiryDate), 'dd MMM yyyy') : 'N/A'}</td>
+                                  <td className="p-3">₹{item.mrp?.toFixed(2) || '0.00'}</td>
+                                  <td className="p-3 font-bold">₹{item.totalPrice.toFixed(2)}</td>
+                                  <td className="p-3 text-right">
+                                    <button type="button" onClick={() => handleEditPurchaseItem(idx)} className="text-blue-400 p-1 hover:bg-blue-400/10 rounded mr-2" title="Edit Item">
+                                      <Edit className="w-4 h-4" />
+                                    </button>
+                                    <button type="button" onClick={() => handleRemovePurchaseItem(idx)} className="text-red-400 p-1 hover:bg-red-400/10 rounded" title="Delete Item">
+                                      <Trash2 className="w-4 h-4" />
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                        
+                        <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-6">
+                          <div className="space-y-4">
+                            <div>
+                              <label className="block text-xs uppercase font-bold text-slate-500 mb-1">GST Amount (₹)</label>
+                              <input 
+                                type="number" 
+                                min="0"
+                                step="0.01" 
+                                value={gstAmount} 
+                                onChange={e=>setGstAmount(e.target.value)} 
+                                className={inputClass} 
+                                placeholder="0.00" 
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs uppercase font-bold text-slate-500 mb-1">Discount Amount (₹)</label>
+                              <input 
+                                type="number" 
+                                min="0"
+                                step="0.01" 
+                                value={discountAmount} 
+                                onChange={e=>setDiscountAmount(e.target.value)} 
+                                className={inputClass} 
+                                placeholder="0.00" 
+                              />
+                            </div>
+                          </div>
+                          
+                          <div className={clsx("p-4 rounded-xl space-y-2 border", isLight ? "bg-slate-50 border-slate-200" : "bg-slate-800/50 border-white/10")}>
+                            <h4 className="text-sm font-bold uppercase text-slate-500 mb-4">Purchase Summary</h4>
+                            <div className="flex justify-between items-center text-sm">
+                              <span className="text-slate-500">Product Subtotal</span>
+                              <span className="font-bold">₹{purchaseItems.reduce((sum, item) => sum + item.totalPrice, 0).toFixed(2)}</span>
+                            </div>
+                            <div className="flex justify-between items-center text-sm">
+                              <span className="text-slate-500">GST Amount</span>
+                              <span className="font-bold text-emerald-500">+ ₹{(parseFloat(gstAmount) || 0).toFixed(2)}</span>
+                            </div>
+                            <div className="flex justify-between items-center text-sm">
+                              <span className="text-slate-500">Discount Amount</span>
+                              <span className="font-bold text-rose-500">- ₹{(parseFloat(discountAmount) || 0).toFixed(2)}</span>
+                            </div>
+                            <div className="pt-2 mt-2 border-t border-slate-500/20 flex justify-between items-center">
+                              <span className="font-bold">Total Amount</span>
+                              <span className="text-xl font-black text-emerald-500">
+                                ₹{Math.max(0, purchaseItems.reduce((sum, item) => sum + item.totalPrice, 0) + (parseFloat(gstAmount) || 0) - (parseFloat(discountAmount) || 0)).toFixed(2)}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      </>
                     )}
                   </div>
 
-                  <div className="flex flex-col sm:flex-row justify-between items-center pt-6 border-t border-white/10 gap-4">
-                    <p className="text-xl font-bold">Total Amount: <span className="text-emerald-500">₹{purchaseItems.reduce((sum, item) => sum + item.totalPrice, 0).toFixed(2)}</span></p>
+                  <div className="flex flex-col sm:flex-row justify-end items-center pt-6 border-t border-white/10 gap-4">
                     <button type="submit" disabled={isLoading || purchaseItems.length === 0} className={clsx(btnClass, "w-full sm:w-auto px-8 py-3 text-lg")}>
                       {isLoading ? 'Saving...' : editingPurchaseId ? 'Update Purchase Entry' : 'Save Purchase Entry'}
                     </button>
@@ -1183,7 +1361,7 @@ export function StocksView({ theme, role, user }: StocksViewProps) {
               <div>
                 <label className={labelClass}>Category / Type</label>
                 <select value={medType} onChange={e=>setMedType(e.target.value)} className={inputClass}>
-                  {['Tablet', 'Syrup', 'Injection', 'Capsule', 'Drops', 'Cream', 'Ointment', 'Powder', 'Others'].map(t => (
+                  {['Tablet', 'Syrup', 'Injection', 'Capsule', 'Drops', 'Cream', 'Ointment', 'Powder', 'Soap', 'Others'].map(t => (
                     <option key={t} value={t}>{t}</option>
                   ))}
                 </select>
@@ -1234,7 +1412,7 @@ export function StocksView({ theme, role, user }: StocksViewProps) {
               <div>
                 <label className={labelClass}>Category / Type</label>
                 <select value={medType} onChange={e=>setMedType(e.target.value)} className={inputClass}>
-                  {['Tablet', 'Syrup', 'Injection', 'Capsule', 'Drops', 'Cream', 'Ointment', 'Powder', 'Others'].map(t => (
+                  {['Tablet', 'Syrup', 'Injection', 'Capsule', 'Drops', 'Cream', 'Ointment', 'Powder', 'Soap', 'Others'].map(t => (
                     <option key={t} value={t}>{t}</option>
                   ))}
                 </select>

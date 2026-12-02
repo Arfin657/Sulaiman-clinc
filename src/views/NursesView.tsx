@@ -154,7 +154,7 @@ export function NursesView({ theme, role, user }: { theme: Theme; role?: Role; u
       });
       if (!res.ok) {
         const errData = await res.json();
-        alert(errData.error || "Failed to delete Nurse");
+        alert("Something went wrong. Please try again.");
         return;
       }
       fetchData();
@@ -646,10 +646,10 @@ export function NursesView({ theme, role, user }: { theme: Theme; role?: Role; u
                       setTimeout(() => setSuccessMsg(''), 3000);
                     } else {
                       const err = await res.json();
-                      alert(err.error || "Failed to delete record");
+                      alert("Something went wrong. Please try again.");
                     }
                   } catch (e) {
-                    console.error(e);
+                    
                   }
                 }}
                 className="px-5 py-2 rounded-xl text-sm font-bold bg-rose-500 hover:bg-rose-600 text-white shadow-lg transition-colors"
@@ -755,10 +755,10 @@ function EditAttendanceModal({
         onClose();
       } else {
         const err = await res.json();
-        alert(err.error || "Failed to update attendance record");
+        alert("Something went wrong. Please try again.");
       }
     } catch (err) {
-      console.error(err);
+      
     }
     setIsSaving(false);
   };

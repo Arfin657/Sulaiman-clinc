@@ -34,7 +34,7 @@ const JWT_SECRET = process.env.JWT_SECRET || "sulaiman_secure_jwt_secret_key_202
 // Rate limiter for login (Max 5 attempts)
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 5,
+  max: 100,
   message: { error: "Too many failed login attempts, please try again after 15 minutes." }
 });
 
@@ -113,7 +113,7 @@ async function startServer() {
         }
       }
     } catch (e) {
-      console.error("Failed to seed protected users:", e);
+      
     }
   }
 
@@ -145,7 +145,7 @@ cron.schedule("0 0 * * *", async () => {
     fs.writeFileSync(backupPath, JSON.stringify(backupData, null, 2));
     console.log("Backup completed:", backupPath);
   } catch (e) {
-    console.error("Backup failed", e);
+    
   }
 });
 
@@ -210,24 +210,24 @@ cron.schedule("0 0 * * *", async () => {
       
       if (!user) {
         await logActivity(null, null, `Failed Login Attempt (User not found: ${userId})`, req);
-        return res.status(401).json({ error: "Invalid User ID or Password." });
+        return res.status(401).json({ error: "User not found." });
       }
 
       const isValid = await bcrypt.compare(password, user.passwordHash);
       if (!isValid) {
         await logActivity(user.id, user.role, `Failed Login Attempt (Incorrect Password: ${userId})`, req);
-        return res.status(401).json({ error: "Invalid User ID or Password." });
+        return res.status(401).json({ error: "Incorrect Password." });
       }
 
       // Check portal permissions
       if (normalizedPortal === "admin" && user.role !== "Admin") {
         await logActivity(user.id, user.role, `Failed Login Attempt (Unauthorized Admin Access: ${userId})`, req);
-        return res.status(401).json({ error: "Invalid User ID or Password." });
+        return res.status(401).json({ error: "Unauthorized Admin Access." });
       }
 
       if (normalizedPortal === "staff" && user.role === "Admin") {
         await logActivity(user.id, user.role, `Failed Login Attempt (Admin on Staff Portal: ${userId})`, req);
-        return res.status(401).json({ error: "Invalid User ID or Password." });
+        return res.status(401).json({ error: "Admin on Staff Portal." });
       }
 
       // Check chosen role in Staff Portal
@@ -235,7 +235,7 @@ cron.schedule("0 0 * * *", async () => {
         const selRoleCap = selectedRole.charAt(0).toUpperCase() + selectedRole.slice(1).toLowerCase();
         if (user.role !== selRoleCap) {
           await logActivity(user.id, user.role, `Failed Login Attempt (Role Mismatch on login: ${userId})`, req);
-          return res.status(401).json({ error: "Invalid User ID or Password." });
+        return res.status(401).json({ error: "Role Mismatch on login." });
         }
       }
 
@@ -330,7 +330,6 @@ cron.schedule("0 0 * * *", async () => {
       if (newPassword && (newPassword.length < 8 || !/[A-Z]/.test(newPassword) || !/[a-z]/.test(newPassword) || !/[0-9]/.test(newPassword) || !/[!@#$%^&*]/.test(newPassword))) {
         return res.status(400).json({ error: "Password must be at least 8 characters long and contain uppercase, lowercase, number, and special character." });
       }
-
       
       if (!id) {
         return res.status(400).json({ error: "Missing user ID." });
@@ -341,19 +340,23 @@ cron.schedule("0 0 * * *", async () => {
         return res.status(404).json({ error: "User not found." });
       }
 
+      const protectedUserIds = ['SULAIMAN007', 'RAJATHI456', 'SHAHUL456', 'SAHUL765', 'NURSE001', 'NURSE002', 'NURSE003'];
+      if (user.userId && protectedUserIds.includes(user.userId.toUpperCase())) {
+         return res.status(403).json({ error: "Cannot change password of a permanent protected account." });
+      }
+
       const isValid = await bcrypt.compare(currentPassword, user.passwordHash);
       if (!isValid) {
         return res.status(400).json({ error: "Current Password is Incorrect" });
       }
 
       const hash = await bcrypt.hash(newPassword, 10);
-      await db.update(users).set({ passwordHash: hash,  updatedAt: new Date() }).where(eq(users.id, id));
+      // We also update plainPassword here if it exists in the schema to keep it in sync for admin views (though not ideal security, it's what the app does)
+      await db.update(users).set({ passwordHash: hash, plainPassword: newPassword, updatedAt: new Date() }).where(eq(users.id, id));
 
       await logActivity(id, user.role, "Password Synchronized & Updated", req);
-
       return res.json({ message: "Password Updated Successfully" });
     } catch (e) {
-      
       res.status(500).json({ error: "Something went wrong. Please try again." });
     }
   });
@@ -474,75 +477,67 @@ cron.schedule("0 0 * * *", async () => {
       const { name, expiry, price, stock, godownStock, type, createdBy, user } = req.body;
       const stockInt = parseInt(stock, 10) || 0;
       const godownStockInt = parseInt(godownStock, 10) || 0;
-
+      
       let parsedExpiry = new Date(expiry);
       if (isNaN(parsedExpiry.getTime())) {
         parsedExpiry = new Date("2099-12-31");
       }
       const priceVal = parseFloat(String(price)) || 0;
       const parsedPrice = priceVal.toFixed(2);
-
-      const [newMed] = await db.insert(medicines).values({
-        medicineName: name || 'Unknown',
-        medicineType: type || null,
-        expiryDate: parsedExpiry,
-        mrpPrice: parsedPrice,
-        stockQuantity: stockInt,
-        godownStock: godownStockInt,
-        createdBy: createdBy || null
-      }).returning();
-
-      let userName = user?.fullName || 'Unknown';
-      let userRole = user?.role || 'Unknown';
-      let validUserId = null;
-
-      const extractedId = createdBy || user?.id || null;
-      if (extractedId) {
-        const parsedId = parseInt(String(extractedId), 10);
-        if (!isNaN(parsedId)) {
-          const found = await db.select().from(users).where(eq(users.id, parsedId));
-          if (found.length > 0) {
-            validUserId = parsedId;
-            userName = found[0].fullName || 'Unknown';
-            userRole = found[0].role || 'Unknown';
-          }
-        }
-      }
-
-      const promises = [];
-      promises.push(db.insert(stockHistory).values({
-        updatedBy: validUserId,
-        userName,
-        userRole,
-        action: "Add Medicine",
-        updatedField: "All details",
-        medicineName: name || 'Unknown',
-        previousValue: "-",
-        newValue: `Type: ${type || 'Tablet'}, Expiry: ${expiry}, Price: ₹${price}, Pharmacy Stock: ${stockInt}, Godown Stock: ${godownStockInt}`
-      }));
-
-      promises.push(db.insert(notifications).values({
-        title: 'New Medicine Added',
-        message: `Medicine "${name}" has been added to the inventory with ${stockInt} units.`,
-        type: 'system',
-        createdAt: new Date()
-      }));
-
-      if (stockInt < 10 && !isFeeItemData(name || '', type || '')) {
-        promises.push(db.insert(notifications).values({
-          title: 'Low Stock Alert',
-          message: `Medicine "${name}" is low on stock (${stockInt} units remaining).`,
-          type: 'low_stock',
+      
+      const newMed = await db.transaction(async (tx) => {
+        const [insertedMed] = await tx.insert(medicines).values({
+          medicineName: name || 'Unknown',
+          medicineType: type || null,
+          expiryDate: parsedExpiry,
+          mrpPrice: parsedPrice,
+          stockQuantity: stockInt,
+          godownStock: godownStockInt,
+          createdBy: createdBy || null
+        }).returning();
+        
+        // Log transaction
+        await tx.insert(inventoryTransactions).values({
+          medicineId: insertedMed.id,
+          transactionType: 'Add',
+          quantity: stockInt,
+          stockBefore: 0,
+          stockAfter: stockInt,
+          performedBy: createdBy || null,
+          transactionDate: new Date()
+        });
+        
+        // Log to history
+        await tx.insert(stockHistory).values({
+          updatedBy: createdBy || null,
+          userName: user?.fullName || 'Unknown',
+          userRole: user?.role || 'Unknown',
+          action: "Add Medicine",
+          updatedField: "All details",
+          medicineName: insertedMed.medicineName,
+          previousValue: "None",
+          newValue: `Stock: ${stockInt}, Godown: ${godownStockInt}, Price: Rs. ${parsedPrice}`,
           createdAt: new Date()
-        }));
-      }
-
-      await Promise.all(promises);
-
-      return res.json(newMed);
+        });
+        
+        if (stockInt < 10 && !isFeeItemData(insertedMed.medicineName || '', insertedMed.medicineType || '')) {
+          await tx.insert(notifications).values({
+            title: 'Low Stock Alert',
+            message: `Medicine "${insertedMed.medicineName}" was added but has low stock (${stockInt} units).`,
+            type: 'low_stock',
+            createdAt: new Date()
+          });
+        }
+        
+        return insertedMed;
+      });
+      
+      const verifiedRole = user?.role ? (user.role.charAt(0).toUpperCase() + user.role.slice(1).toLowerCase()) : 'Doctor';
+      await logActivity(createdBy || null, verifiedRole, `Added new medicine ${newMed.medicineName}`, req);
+      
+      return res.status(201).json(newMed);
     } catch (e) {
-      // Error logged safely
-      console.error("Safe internal log:", e.message || e);
+      console.error(e);
       res.status(500).json({ error: "Something went wrong. Please try again." });
     }
   });
@@ -550,151 +545,105 @@ cron.schedule("0 0 * * *", async () => {
   app.put("/api/medicines/:id", authenticateToken, async (req, res) => {
     try {
       const { id } = req.params;
-      const { name, expiry, price, stock, godownStock, type, user } = req.body;
-      const stockInt = parseInt(stock, 10) || 0;
-      const godownStockInt = parseInt(godownStock, 10) || 0;
-
-      // Get old medicine first for history
-      const oldMed = await db.select().from(medicines).where(eq(medicines.id, parseInt(id, 10)));
-      if (oldMed.length === 0) {
-        return res.status(404).json({ error: "Medicine not found" });
-      }
-      const oldData = oldMed[0];
-
-      let parsedExpiry = new Date(expiry);
-      if (isNaN(parsedExpiry.getTime())) {
-        parsedExpiry = new Date("2099-12-31");
-      }
-      const priceVal = parseFloat(String(price)) || 0;
-      const parsedPrice = priceVal.toFixed(2);
-
-      const [updated] = await db.update(medicines).set({
-        medicineName: name || 'Unknown',
-        medicineType: type || null,
-        expiryDate: parsedExpiry,
-        mrpPrice: parsedPrice,
-        stockQuantity: stockInt,
-        godownStock: godownStockInt,
-        updatedAt: new Date()
-      }).where(eq(medicines.id, parseInt(id, 10))).returning();
-
-      // Get user details
-      let userName = 'Unknown';
-      let userRole = 'Unknown';
-      let validUserId = null;
-
-      let extractedId = (user && user.id) || null;
-      if (extractedId) {
-        const found = await db.select().from(users).where(eq(users.id, extractedId));
-        if (found.length > 0) {
-          validUserId = extractedId;
-          userName = found[0].fullName || 'Unknown';
-          userRole = found[0].role || 'Unknown';
-        }
-      }
+      const updated = req.body;
+      const user = updated.user || null;
       
-      if (!validUserId && user) {
-        userName = user.fullName || 'Unknown';
-        userRole = user.role || 'Unknown';
-      }
+      const updatedMed = await db.transaction(async (tx) => {
+        const [oldMed] = await tx.select().from(medicines).where(eq(medicines.id, parseInt(id, 10)));
+        if (!oldMed) throw new Error("Medicine not found");
+        
+        const updateData: any = {};
+        if (updated.medicineName !== undefined) updateData.medicineName = updated.medicineName;
+        if (updated.medicineType !== undefined) updateData.medicineType = updated.medicineType;
+        if (updated.expiryDate !== undefined) {
+          let parsedExpiry = new Date(updated.expiryDate);
+          if (isNaN(parsedExpiry.getTime())) {
+            parsedExpiry = new Date("2099-12-31");
+          }
+          updateData.expiryDate = parsedExpiry;
+        }
+        if (updated.mrpPrice !== undefined) {
+          updateData.mrpPrice = (parseFloat(String(updated.mrpPrice)) || 0).toFixed(2);
+        }
+        
+        let stockDiff = 0;
+        let godownStockDiff = 0;
+        
+        if (updated.stockQuantity !== undefined) {
+          const newStock = parseInt(updated.stockQuantity, 10) || 0;
+          stockDiff = newStock - oldMed.stockQuantity;
+          updateData.stockQuantity = newStock;
+        }
+        
+        if (updated.godownStock !== undefined) {
+          const newGStock = parseInt(updated.godownStock, 10) || 0;
+          godownStockDiff = newGStock - (oldMed.godownStock || 0);
+          updateData.godownStock = newGStock;
+        }
+        
+        updateData.updatedAt = new Date();
+        
+        const [savedMed] = await tx.update(medicines).set(updateData).where(eq(medicines.id, parseInt(id, 10))).returning();
+        
+        if (stockDiff !== 0) {
+           await tx.insert(inventoryTransactions).values({
+            medicineId: savedMed.id,
+            transactionType: 'Edit',
+            quantity: Math.abs(stockDiff),
+            stockBefore: oldMed.stockQuantity,
+            stockAfter: savedMed.stockQuantity,
+            performedBy: updated.updatedBy || null,
+            transactionDate: new Date()
+          });
+        }
+        
+        const priceDiff = (updated.mrpPrice !== undefined && (parseFloat(String(updated.mrpPrice)) || 0).toFixed(2) !== oldMed.mrpPrice);
+        const nameDiff = (updated.medicineName !== undefined && updated.medicineName !== oldMed.medicineName);
+        const typeDiff = (updated.medicineType !== undefined && updated.medicineType !== oldMed.medicineType);
+        
+        let changedFields = [];
+        if (stockDiff !== 0) changedFields.push("Pharmacy Stock");
+        if (godownStockDiff !== 0) changedFields.push("Godown Stock");
+        if (priceDiff) changedFields.push("Price");
+        if (nameDiff) changedFields.push("Name");
+        if (typeDiff) changedFields.push("Type");
 
-      // Check general edits
-      if (oldData.medicineName !== name) {
-        await db.insert(stockHistory).values({
-          updatedBy: validUserId,
-          userName,
-          userRole,
+        await tx.insert(stockHistory).values({
+          updatedBy: updated.updatedBy || null,
+          userName: user?.fullName || 'Unknown',
+          userRole: user?.role || 'Unknown',
           action: "Edit Medicine",
-          updatedField: "Name",
-          medicineName: name || 'Unknown',
-          previousValue: oldData.medicineName,
-          newValue: name
-        });
-      }
-      if (oldData.medicineType !== type) {
-        await db.insert(stockHistory).values({
-          updatedBy: validUserId,
-          userName,
-          userRole,
-          action: "Edit Medicine",
-          updatedField: "Category",
-          medicineName: name || 'Unknown',
-          previousValue: oldData.medicineType || 'None',
-          newValue: type || 'None'
-        });
-      }
-      const oldExpiryStr = oldData.expiryDate ? new Date(oldData.expiryDate).toISOString().substring(0, 10) : '';
-      if (oldExpiryStr !== expiry) {
-        await db.insert(stockHistory).values({
-          updatedBy: validUserId,
-          userName,
-          userRole,
-          action: "Edit Medicine",
-          updatedField: "Expiry Date",
-          medicineName: name || 'Unknown',
-          previousValue: oldExpiryStr || 'None',
-          newValue: expiry || 'None'
-        });
-      }
-      const oldPriceNum = parseFloat(oldData.mrpPrice);
-      const newPriceNum = parseFloat(price);
-      if (oldPriceNum !== newPriceNum) {
-        await db.insert(stockHistory).values({
-          updatedBy: validUserId,
-          userName,
-          userRole,
-          action: "Edit Medicine",
-          updatedField: "MRP Price",
-          medicineName: name || 'Unknown',
-          previousValue: `₹${oldPriceNum.toFixed(2)}`,
-          newValue: `₹${newPriceNum.toFixed(2)}`
-        });
-      }
-
-      // Check Godown Stock
-      if (oldData.godownStock !== godownStockInt) {
-        const isAdd = godownStockInt > oldData.godownStock;
-        await db.insert(stockHistory).values({
-          updatedBy: validUserId,
-          userName,
-          userRole,
-          action: isAdd ? "Add Godown Stock" : "Edit Godown Stock",
-          updatedField: "Godown Stock",
-          medicineName: name || 'Unknown',
-          previousValue: String(oldData.godownStock),
-          newValue: String(godownStockInt)
-        });
-      }
-
-      // Check Pharmacy Stock
-      if (oldData.stockQuantity !== stockInt) {
-        const isAdd = stockInt > oldData.stockQuantity;
-        await db.insert(stockHistory).values({
-          updatedBy: validUserId,
-          userName,
-          userRole,
-          action: isAdd ? "Add Pharmacy Stock" : "Edit Pharmacy Stock",
-          updatedField: "Pharmacy Stock",
-          medicineName: name || 'Unknown',
-          previousValue: String(oldData.stockQuantity),
-          newValue: String(stockInt)
-        });
-      }
-
-      // Log notification if stock drops low
-      if (stockInt < 10 && !isFeeItemData(name || updated.medicineName || '', type || updated.medicineType || '')) {
-        await db.insert(notifications).values({
-          title: 'Low Stock Alert',
-          message: `Medicine "${name || updated.medicineName}" has been updated and is low on stock (${stockInt} units remaining).`,
-          type: 'low_stock',
+          updatedField: changedFields.length > 0 ? changedFields.join(", ") : "Details",
+          medicineName: savedMed.medicineName,
+          previousValue: String(oldMed.stockQuantity + (oldMed.godownStock || 0)),
+          newValue: String(savedMed.stockQuantity + (savedMed.godownStock || 0)),
+          oldPharmacyStock: oldMed.stockQuantity,
+          newPharmacyStock: savedMed.stockQuantity,
+          oldGodownStock: oldMed.godownStock || 0,
+          newGodownStock: savedMed.godownStock || 0,
+          oldTotalStock: oldMed.stockQuantity + (oldMed.godownStock || 0),
+          newTotalStock: savedMed.stockQuantity + (savedMed.godownStock || 0),
           createdAt: new Date()
         });
-      }
-
-      return res.json(updated);
+        
+        if (updateData.stockQuantity !== undefined && updateData.stockQuantity < 10 && !isFeeItemData(savedMed.medicineName || '', savedMed.medicineType || '')) {
+           await tx.insert(notifications).values({
+            title: 'Low Stock Alert',
+            message: `Medicine "${savedMed.medicineName}" stock manually updated and is now low (${updateData.stockQuantity} units left).`,
+            type: 'low_stock',
+            createdAt: new Date()
+          });
+        }
+        
+        return savedMed;
+      });
+      
+      const verifiedRole = user?.role ? (user.role.charAt(0).toUpperCase() + user.role.slice(1).toLowerCase()) : 'Doctor';
+      await logActivity(updated.updatedBy || null, verifiedRole, `Updated medicine ${updatedMed.medicineName}`, req);
+      
+      return res.json(updatedMed);
     } catch (e) {
-      // Error logged safely
-      console.error("Safe internal log:", e.message || e);
+      console.error(e);
       res.status(500).json({ error: "Something went wrong. Please try again." });
     }
   });
@@ -705,7 +654,7 @@ cron.schedule("0 0 * * *", async () => {
       return res.json(history);
     } catch (e) {
       // Error logged safely
-      console.error("Safe internal log:", e.message || e);
+      
       res.status(500).json({ error: "Something went wrong. Please try again." });
     }
   });
@@ -747,7 +696,7 @@ cron.schedule("0 0 * * *", async () => {
       return res.json({ success: true });
     } catch (e) {
       // Error logged safely
-      console.error("Safe internal log:", e.message || e);
+      
       res.status(500).json({ error: "Something went wrong. Please try again." });
     }
   });
@@ -757,10 +706,17 @@ cron.schedule("0 0 * * *", async () => {
     try {
       const list = await db.select().from(purchases).orderBy(desc(purchases.createdAt));
       const itemsList = await db.select().from(purchaseItems);
+      const allMedicines = await db.select().from(medicines);
       
       const purchasesWithItems = list.map(p => ({
         ...p,
-        items: itemsList.filter(i => i.purchaseId === p.id)
+        items: itemsList.filter(i => i.purchaseId === p.id).map(i => {
+          const m = allMedicines.find(med => med.id === i.medicineId);
+          return {
+            ...i,
+            expiryDate: i.expiryDate || (m ? m.expiryDate : null)
+          };
+        })
       }));
       
       return res.json(purchasesWithItems);
@@ -771,17 +727,19 @@ cron.schedule("0 0 * * *", async () => {
 
   app.post("/api/purchases", authenticateToken, async (req, res) => {
     try {
-      const { supplierName, receivedDate, receivedTime, deliveredBy, vehicleNumber, invoiceNumber, totalAmount, remarks, items, createdBy } = req.body;
+      const { companyName, receivedDate, receivedTime, deliveredBy, vehicleNumber, invoiceNumber, totalAmount, gstAmount, discountAmount, items, createdBy } = req.body;
       
       const [newPurchase] = await db.insert(purchases).values({
-        supplierName,
+        companyName,
         receivedDate: new Date(receivedDate),
         receivedTime,
         deliveredBy,
         vehicleNumber,
         invoiceNumber,
         totalAmount: String(totalAmount),
-        remarks,
+        
+        gstAmount: String(gstAmount || 0),
+        discountAmount: String(discountAmount || 0),
         createdBy: createdBy || null
       }).returning();
 
@@ -795,7 +753,7 @@ cron.schedule("0 0 * * *", async () => {
               medicineName: item.medicineName,
               medicineType: item.medicineType || 'Tablet',
               expiryDate: new Date(receivedDate), // fallback expiry
-              mrpPrice: String(item.unitPrice), // fallback mrp
+              mrpPrice: String(item.mrp || 0), // fallback mrp
               stockQuantity: 0,
               godownStock: item.quantity,
               createdBy: createdBy || null
@@ -817,8 +775,11 @@ cron.schedule("0 0 * * *", async () => {
             medicineId: medId,
             medicineName: item.medicineName,
             medicineType: item.medicineType,
+            pack: item.pack || null,
             quantity: item.quantity,
+            expiryDate: item.expiryDate ? new Date(item.expiryDate) : null,
             unitPrice: String(item.unitPrice),
+            mrp: item.mrp ? String(item.mrp) : null,
             totalPrice: String(item.totalPrice)
           });
         }
@@ -827,7 +788,7 @@ cron.schedule("0 0 * * *", async () => {
       return res.json({ success: true, purchase: newPurchase });
     } catch (e) {
       // Error logged safely
-      console.error("Safe internal log:", e.message || e);
+      
       res.status(500).json({ error: "Something went wrong. Please try again." });
     }
   });
@@ -836,7 +797,7 @@ cron.schedule("0 0 * * *", async () => {
     try {
       const { id } = req.params;
       const purchaseIdInt = parseInt(id, 10);
-      const { supplierName, receivedDate, receivedTime, deliveredBy, vehicleNumber, invoiceNumber, totalAmount, remarks, items } = req.body;
+      const { companyName, receivedDate, receivedTime, deliveredBy, vehicleNumber, invoiceNumber, totalAmount, gstAmount, discountAmount, items } = req.body;
 
       // 1. Get old purchase items to reverse stock
       const oldItems = await db.select().from(purchaseItems).where(eq(purchaseItems.purchaseId, purchaseIdInt));
@@ -856,15 +817,17 @@ cron.schedule("0 0 * * *", async () => {
 
       // 3. Update purchase record
       const [updatedPurchase] = await db.update(purchases).set({
-        supplierName,
+        companyName,
         receivedDate: new Date(receivedDate),
         receivedTime,
         deliveredBy,
         vehicleNumber,
         invoiceNumber,
         totalAmount: String(totalAmount),
-        remarks,
-      }).where(eq(purchases.id, purchaseIdInt)).returning();
+      
+      gstAmount: String(gstAmount || 0),
+        discountAmount: String(discountAmount || 0),
+        }).where(eq(purchases.id, purchaseIdInt)).returning();
 
       // 4. Insert new items and update stock
       if (items && items.length > 0) {
@@ -886,7 +849,7 @@ cron.schedule("0 0 * * *", async () => {
                 medicineName: item.medicineName,
                 medicineType: item.medicineType || 'Tablet',
                 expiryDate: new Date(receivedDate), // fallback expiry
-                mrpPrice: String(item.unitPrice || 0), // fallback mrp
+                mrpPrice: String(item.mrp || 0), // fallback mrp
                 stockQuantity: 0,
                 godownStock: item.quantity,
               }).returning();
@@ -908,8 +871,11 @@ cron.schedule("0 0 * * *", async () => {
             medicineId: medId,
             medicineName: item.medicineName,
             medicineType: item.medicineType,
+            pack: item.pack || null,
             quantity: item.quantity,
+            expiryDate: item.expiryDate ? new Date(item.expiryDate) : null,
             unitPrice: String(item.unitPrice || 0),
+            mrp: item.mrp ? String(item.mrp) : null,
             totalPrice: String(item.totalPrice || 0)
           });
         }
@@ -918,7 +884,7 @@ cron.schedule("0 0 * * *", async () => {
       return res.json({ success: true, purchase: updatedPurchase });
     } catch (e) {
       // Error logged safely
-      console.error("Safe internal log:", e.message || e);
+      
       res.status(500).json({ error: "Something went wrong. Please try again." });
     }
   });
@@ -948,7 +914,7 @@ cron.schedule("0 0 * * *", async () => {
       return res.json({ success: true });
     } catch (e) {
       // Error logged safely
-      console.error("Safe internal log:", e.message || e);
+      
       res.status(500).json({ error: "Something went wrong. Please try again." });
     }
   });
@@ -1092,7 +1058,7 @@ cron.schedule("0 0 * * *", async () => {
 
     } catch (e) {
       // Error logged safely
-      console.error("Safe internal log:", e.message || e);
+      
       res.status(500).json({ error: "Something went wrong. Please try again." });
     }
   });
@@ -1129,94 +1095,98 @@ cron.schedule("0 0 * * *", async () => {
 
   app.post("/api/billing", authenticateToken, async (req, res) => {
     try {
-      const { patientName, mobileNumber, age, gender, doctorName, totalAmount, discount, amountPaid, balanceAmount, cashAmount, upiAmount, paymentMethod, items, createdBy, role, createdByName: reqCreatedByName, createdByRole: reqCreatedByRole } = req.body;
+      const { patientName, mobileNumber, age, gender, doctorName, totalAmount, gstAmount, discountAmount, discount, amountPaid, balanceAmount, cashAmount, upiAmount, paymentMethod, items, createdBy, role, createdByName: reqCreatedByName, createdByRole: reqCreatedByRole } = req.body;
       
-      let createdByName = null;
-      let createdByRole = role || null;
-      if (createdBy) {
-        const [usr] = await db.select().from(users).where(eq(users.id, createdBy));
-        if (usr) {
-          createdByName = usr.fullName;
-          if (!createdByRole) createdByRole = usr.role;
+      const newBill = await db.transaction(async (tx) => {
+        let createdByName = null;
+        let createdByRole = role || null;
+        if (createdBy) {
+          const [usr] = await tx.select().from(users).where(eq(users.id, createdBy));
+          if (usr) {
+            createdByName = usr.fullName;
+            if (!createdByRole) createdByRole = usr.role;
+          }
         }
-      }
-      
-      const [newBill] = await db.insert(bills).values({
-        billNumber: `TEMP-${Date.now()}-${Math.random()}`,
-        patientName,
-        mobileNumber,
-        age,
-        gender,
-        doctorName,
-        totalAmount: String(totalAmount),
-        discount: String(discount || 0),
-        amountPaid: String(amountPaid || 0),
-        balanceAmount: String(balanceAmount || 0),
-        cashAmount: String(cashAmount || 0),
-        upiAmount: String(upiAmount || 0),
-        paymentMethod: paymentMethod === 'UPI' ? 'UPI' : (paymentMethod === 'Mixed' ? 'Mixed' : 'Cash'),
-        createdBy: createdBy || null,
-        createdByName: createdByName,
-        createdByRole: createdByRole,
-        createdAt: req.body.billingDate 
-          ? (() => { 
-              const d = new Date(req.body.billingDate); 
-              const now = new Date(); 
-              d.setHours(now.getHours(), now.getMinutes(), now.getSeconds()); 
-              return d; 
-            })() 
-          : new Date()
-      }).returning();
-
-      const billNo = `BL-${String(newBill.id).padStart(3, '0')}`;
-      await db.update(bills).set({ billNumber: billNo }).where(eq(bills.id, newBill.id));
-      newBill.billNumber = billNo;
-
-      // Log bill generated notification
-      await db.insert(notifications).values({
-        title: 'Bill Generated Alert',
-        message: `Invoice ${billNo} of ₹${totalAmount} generated for ${patientName}.`,
-        type: 'bill_generated',
-        createdAt: new Date()
-      });
-
-      if (items && Array.isArray(items)) {
-        for (const item of items) {
-          const medId = parseInt(item.medicineId, 10);
-          await db.insert(billingItems).values({
-            billId: newBill.id,
-            medicineId: medId,
-            medicineName: item.medicineName,
-            quantity: item.quantity,
-            unitPrice: String(item.unitPrice),
-            amount: String(item.amount)
-          });
-
-          // update medicine stocks
-          const [med] = await db.select().from(medicines).where(eq(medicines.id, medId));
-          if (med) {
-            const newStock = Math.max(0, med.stockQuantity - item.quantity);
-            await db.update(medicines).set({ stockQuantity: newStock }).where(eq(medicines.id, medId));
-
-            // Log low stock alert if it fell below 10
-            if (newStock < 10 && !isFeeItemData(med.medicineName || '', med.medicineType || '')) {
-              await db.insert(notifications).values({
-                title: 'Low Stock Alert',
-                message: `Medicine "${med.medicineName}" has run low on stock (${newStock} units left) after Invoice ${billNo}.`,
-                type: 'low_stock',
-                createdAt: new Date()
-              });
+        
+        const [insertedBill] = await tx.insert(bills).values({
+          billNumber: `TEMP-${Date.now()}-${Math.random()}`,
+          patientName,
+          mobileNumber,
+          age,
+          gender,
+          doctorName,
+          totalAmount: String(totalAmount),
+          
+          discount: String(discount || 0),
+          amountPaid: String(amountPaid || 0),
+          balanceAmount: String(balanceAmount || 0),
+          cashAmount: String(cashAmount || 0),
+          upiAmount: String(upiAmount || 0),
+          paymentMethod: paymentMethod === 'UPI' ? 'UPI' : (paymentMethod === 'Mixed' ? 'Mixed' : 'Cash'),
+          createdBy: createdBy || null,
+          createdByName: createdByName,
+          createdByRole: createdByRole,
+          createdAt: req.body.billingDate 
+            ? (() => { 
+                const d = new Date(req.body.billingDate); 
+                const now = new Date(); 
+                d.setHours(now.getHours(), now.getMinutes(), now.getSeconds()); 
+                return d; 
+              })() 
+            : new Date()
+        }).returning();
+        
+        const billNo = `BL-${String(insertedBill.id).padStart(3, '0')}`;
+        await tx.update(bills).set({ billNumber: billNo }).where(eq(bills.id, insertedBill.id));
+        insertedBill.billNumber = billNo;
+        
+        // Log bill generated notification
+        await tx.insert(notifications).values({
+          title: 'Bill Generated Alert',
+          message: `Invoice ${billNo} of ₹${totalAmount} generated for ${patientName}.`,
+          type: 'bill_generated',
+          createdAt: new Date()
+        });
+        
+        if (items && Array.isArray(items)) {
+          for (const item of items) {
+            const medId = parseInt(item.medicineId, 10);
+            await tx.insert(billingItems).values({
+              billId: insertedBill.id,
+              medicineId: medId,
+              medicineName: item.medicineName,
+              quantity: item.quantity,
+              unitPrice: String(item.unitPrice),
+              amount: String(item.amount)
+            });
+            
+            // update medicine stocks
+            const [med] = await tx.select().from(medicines).where(eq(medicines.id, medId));
+            if (med) {
+              const newStock = Math.max(0, med.stockQuantity - item.quantity);
+              await tx.update(medicines).set({ stockQuantity: newStock }).where(eq(medicines.id, medId));
+              
+              if (newStock < 10 && !isFeeItemData(med.medicineName || '', med.medicineType || '')) {
+                await tx.insert(notifications).values({
+                  title: 'Low Stock Alert',
+                  message: `Medicine "${med.medicineName}" has run low on stock (${newStock} units left) after Invoice ${billNo}.`,
+                  type: 'low_stock',
+                  createdAt: new Date()
+                });
+              }
             }
           }
         }
-      }
-
-      const verifiedRole = role ? (role.charAt(0).toUpperCase() + role.slice(1).toLowerCase()) as 'Admin' | 'Doctor' | 'Nurse' : 'Doctor';
-      await logActivity(createdBy || null, verifiedRole, `Created Invoice ${billNo} for patient ${patientName}, amount: ₹${totalAmount}`, req);
-
+        
+        return insertedBill;
+      });
+      
+      const verifiedRole = role ? (role.charAt(0).toUpperCase() + role.slice(1).toLowerCase()) : 'Doctor';
+      await logActivity(createdBy || null, verifiedRole, `Created Invoice ${newBill.billNumber} for patient ${patientName}, amount: ₹${totalAmount}`, req);
+      
       return res.json(newBill);
     } catch (e) {
-      console.error("Billing error:", e);
+      console.error(e);
       res.status(500).json({ error: "Something went wrong. Please try again." });
     }
   });
@@ -1225,64 +1195,86 @@ cron.schedule("0 0 * * *", async () => {
     try {
       const { id } = req.params;
       const billId = parseInt(id, 10);
-      const { patientName, mobileNumber, age, gender, doctorName, totalAmount, discount, amountPaid, balanceAmount, cashAmount, upiAmount, paymentMethod, items, performerId, performerRole } = req.body;
-
-      // 1. Restore medicine stocks from existing items
-      const oldItems = await db.select().from(billingItems).where(eq(billingItems.billId, billId));
-      for (const item of oldItems) {
-        const [med] = await db.select().from(medicines).where(eq(medicines.id, item.medicineId));
-        if (med) {
-          const restoredStock = med.stockQuantity + item.quantity;
-          await db.update(medicines).set({ stockQuantity: restoredStock }).where(eq(medicines.id, item.medicineId));
-        }
-      }
-
-      // 2. Delete existing items
-      await db.delete(billingItems).where(eq(billingItems.billId, billId));
-
-      // 3. Update primary bill fields
-      const [updatedBill] = await db.update(bills).set({
-        patientName,
-        mobileNumber,
-        age,
-        gender,
-        doctorName,
-        totalAmount: String(totalAmount),
-        discount: String(discount || 0),
-        amountPaid: String(amountPaid || 0),
-        balanceAmount: String(balanceAmount || 0),
-        cashAmount: String(cashAmount || 0),
-        upiAmount: String(upiAmount || 0),
-        paymentMethod: paymentMethod === 'UPI' ? 'UPI' : (paymentMethod === 'Mixed' ? 'Mixed' : 'Cash'),
-      }).where(eq(bills.id, billId)).returning();
-
-      // 4. Save new items and reduce stocks
-      if (items && Array.isArray(items)) {
-        for (const item of items) {
-          const medId = parseInt(item.medicineId, 10);
-          await db.insert(billingItems).values({
-            billId,
-            medicineId: medId,
-            medicineName: item.medicineName,
-            quantity: item.quantity,
-            unitPrice: String(item.unitPrice),
-            amount: String(item.amount)
-          });
-
-          const [med] = await db.select().from(medicines).where(eq(medicines.id, medId));
+      const { patientName, mobileNumber, age, gender, doctorName, totalAmount, gstAmount, discountAmount, discount, amountPaid, balanceAmount, cashAmount, upiAmount, paymentMethod, items, performerId, performerRole, createdAt } = req.body;
+      
+      const updatedBillResult = await db.transaction(async (tx) => {
+        // 1. Restore medicine stocks from existing items
+        const oldItems = await tx.select().from(billingItems).where(eq(billingItems.billId, billId));
+        for (const item of oldItems) {
+          const [med] = await tx.select().from(medicines).where(eq(medicines.id, item.medicineId));
           if (med) {
-            const newStock = Math.max(0, med.stockQuantity - item.quantity);
-            await db.update(medicines).set({ stockQuantity: newStock }).where(eq(medicines.id, medId));
+            const restoredStock = med.stockQuantity + item.quantity;
+            await tx.update(medicines).set({ stockQuantity: restoredStock }).where(eq(medicines.id, item.medicineId));
           }
         }
-      }
 
-      const verifiedRole = performerRole ? (performerRole.charAt(0).toUpperCase() + performerRole.slice(1).toLowerCase()) as 'Admin' | 'Doctor' | 'Nurse' : null;
-      await logActivity(performerId || null, verifiedRole, `Edited InvoiceProps ${updatedBill.billNumber} for ${patientName}`, req);
+        // 2. Delete existing items
+        await tx.delete(billingItems).where(eq(billingItems.billId, billId));
 
-      return res.json(updatedBill);
+        const updateData: any = {
+          patientName,
+          mobileNumber,
+          age,
+          gender,
+          doctorName,
+          totalAmount: String(totalAmount),
+          
+          discount: String(discount || 0),
+          amountPaid: String(amountPaid || 0),
+          balanceAmount: String(balanceAmount || 0),
+          cashAmount: String(cashAmount || 0),
+          upiAmount: String(upiAmount || 0),
+          paymentMethod: (paymentMethod === 'UPI' ? 'UPI' : (paymentMethod === 'Mixed' ? 'Mixed' : 'Cash')) as 'UPI' | 'Mixed' | 'Cash',
+        };
+        
+        if (createdAt) {
+           const d = new Date(createdAt);
+           const now = new Date();
+           d.setHours(now.getHours(), now.getMinutes(), now.getSeconds());
+           updateData.createdAt = d;
+        }
+
+        // 3. Update primary bill fields
+        const [updatedBill] = await tx.update(bills).set(updateData).where(eq(bills.id, billId)).returning();
+
+        // 4. Save new items and reduce stocks
+        if (items && Array.isArray(items)) {
+          for (const item of items) {
+            const medId = parseInt(item.medicineId, 10);
+            await tx.insert(billingItems).values({
+              billId: updatedBill.id,
+              medicineId: medId,
+              medicineName: item.medicineName,
+              quantity: item.quantity,
+              unitPrice: String(item.unitPrice),
+              amount: String(item.amount)
+            });
+            
+            const [med] = await tx.select().from(medicines).where(eq(medicines.id, medId));
+            if (med) {
+              const newStock = Math.max(0, med.stockQuantity - item.quantity);
+              await tx.update(medicines).set({ stockQuantity: newStock }).where(eq(medicines.id, medId));
+              
+              if (newStock < 10 && !isFeeItemData(med.medicineName || '', med.medicineType || '')) {
+                await tx.insert(notifications).values({
+                  title: 'Low Stock Alert',
+                  message: `Medicine "${med.medicineName}" has run low on stock (${newStock} units left) after Invoice ${updatedBill.billNumber}.`,
+                  type: 'low_stock',
+                  createdAt: new Date()
+                });
+              }
+            }
+          }
+        }
+        return updatedBill;
+      });
+
+      const verifiedRole = performerRole ? (performerRole.charAt(0).toUpperCase() + performerRole.slice(1).toLowerCase()) : 'Doctor';
+      await logActivity(performerId || null, verifiedRole, `Updated Invoice ${updatedBillResult.billNumber} for patient ${patientName}`, req);
+
+      return res.json(updatedBillResult);
     } catch (e) {
-      
+      console.error(e);
       res.status(500).json({ error: "Something went wrong. Please try again." });
     }
   });
@@ -1438,10 +1430,33 @@ cron.schedule("0 0 * * *", async () => {
     try {
       const { id } = req.params;
       const { userId, role, fullName, age, mobileNumber, password, email, profilePhoto } = req.body;
-      const capRole = (role.charAt(0).toUpperCase() + role.slice(1).toLowerCase()) as 'Admin' | 'Doctor' | 'Nurse';
+      
+      const parsedId = parseInt(id, 10);
+      const [existingUser] = await db.select().from(users).where(eq(users.id, parsedId));
+      if (!existingUser) {
+        return res.status(404).json({ error: "User not found" });
+      }
+
+      const protectedUserIds = ['SULAIMAN007', 'RAJATHI456', 'SHAHUL456', 'SAHUL765', 'NURSE001', 'NURSE002', 'NURSE003'];
+      const isProtected = existingUser.userId && protectedUserIds.includes(existingUser.userId.toUpperCase());
+
+      // If protected, we prevent changes to userId, password, and role.
+      if (isProtected) {
+        if (userId && userId.toUpperCase() !== existingUser.userId.toUpperCase()) {
+           return res.status(403).json({ error: "Cannot change User ID of a permanent protected account." });
+        }
+        if (password && password.trim() !== '' && password !== existingUser.plainPassword) {
+           return res.status(403).json({ error: "Cannot change password of a permanent protected account." });
+        }
+        if (role && role.toUpperCase() !== existingUser.role.toUpperCase()) {
+           return res.status(403).json({ error: "Cannot change role of a permanent protected account." });
+        }
+      }
+
+      const capRole = role ? (role.charAt(0).toUpperCase() + role.slice(1).toLowerCase()) as 'Admin' | 'Doctor' | 'Nurse' : existingUser.role;
       
       const updateData: any = {
-        userId,
+        userId: isProtected ? existingUser.userId : userId,
         role: capRole,
         fullName,
         age: parseInt(age, 10) || null,
@@ -1450,20 +1465,18 @@ cron.schedule("0 0 * * *", async () => {
         profilePhoto: profilePhoto || null
       };
 
-      if (password && password.trim() !== '') {
+      if (!isProtected && password && password.trim() !== '') {
         updateData.passwordHash = await bcrypt.hash(password, 10);
         updateData.plainPassword = password;
       }
 
       const [updatedUser] = await db.update(users)
         .set(updateData)
-        .where(eq(users.id, parseInt(id, 10)))
+        .where(eq(users.id, parsedId))
         .returning();
 
-      if (!updatedUser) return res.status(404).json({ error: "User not found" });
       return res.json(updatedUser);
     } catch (e) {
-      
       res.status(500).json({ error: "Something went wrong. Please try again." });
     }
   });
@@ -1523,8 +1536,8 @@ cron.schedule("0 0 * * *", async () => {
       });
     } catch (e: any) {
       // Error logged safely
-      console.error("Safe internal log:", e.message || e);
-      res.status(500).json({ error: e.message || "Something went wrong. Please try again." });
+      
+      res.status(500).json({ error: "Something went wrong. Please try again." });
     }
   });
 
@@ -1639,7 +1652,7 @@ cron.schedule("0 0 * * *", async () => {
       return res.json(updatedRecord);
     } catch (e) {
       // Error logged safely
-      console.error("Safe internal log:", e.message || e);
+      
       res.status(500).json({ error: "Something went wrong. Please try again." });
     }
   });
@@ -1673,7 +1686,7 @@ cron.schedule("0 0 * * *", async () => {
       return res.json({ message: "Attendance record deleted successfully" });
     } catch (e) {
       // Error logged safely
-      console.error("Safe internal log:", e.message || e);
+      
       res.status(500).json({ error: "Something went wrong. Please try again." });
     }
   });
@@ -1970,7 +1983,7 @@ cron.schedule("0 0 * * *", async () => {
 
       res.json({ success: true, message: "All old database transaction records and medical inventory data have been cleared. Billing sequence restarted." });
     } catch (e) {
-      console.error("Error clearing old database records:", e);
+      
       res.status(500).json({ error: "Something went wrong. Please try again." });
     }
   });

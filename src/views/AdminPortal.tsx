@@ -106,9 +106,11 @@ type AdminTheme = Theme;
 interface AdminPortalProps {
   theme: Theme; 
   isLoginMode?: boolean;
+  onLoginSuccess?: () => void;
+  onLogoutSuccess?: () => void;
 }
 
-export function AdminPortal({ theme: externalTheme, isLoginMode = false }: AdminPortalProps) {
+export function AdminPortal({ theme: externalTheme, isLoginMode = false, onLoginSuccess, onLogoutSuccess }: AdminPortalProps) {
   const { logoUrl, setTheme: setGlobalTheme } = useTheme();
   const [adminTheme, setAdminTheme] = useState<Theme>(() => {
     const saved = localStorage.getItem('clinic_admin_theme');
@@ -125,9 +127,21 @@ export function AdminPortal({ theme: externalTheme, isLoginMode = false }: Admin
   const [authState, setAuthState] = useState<'login' | 'authenticated'>(
     isLoginMode ? 'login' : 'authenticated'
   );
+
+  useEffect(() => {
+    setAuthState(isLoginMode ? 'login' : 'authenticated');
+  }, [isLoginMode]);
   const [adminUsername, setAdminUsername] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
-  const [error, setError] = useState('');
+  const [error, setError] = useState(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('expired') === 'true') {
+        return "Your session has expired. Please log in again.";
+      }
+    } catch (e) {}
+    return '';
+  });
   
   const [activeTab, setActiveTab] = useState('dashboard');
   const [lastLogoutStr, setLastLogoutStr] = useState<Date | null>(null);
@@ -187,7 +201,7 @@ export function AdminPortal({ theme: externalTheme, isLoginMode = false }: Admin
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: adminUsername, password: adminPassword, portal: 'admin', selectedRole: 'Admin' })
+        body: JSON.stringify({ userId: adminUsername.trim(), password: adminPassword, portal: 'admin', selectedRole: 'Admin' })
       });
       const data = await res.json();
       if (res.ok) {
@@ -204,14 +218,18 @@ export function AdminPortal({ theme: externalTheme, isLoginMode = false }: Admin
            localStorage.setItem('clinic_admin_remember', 'true');
         }
         
-        try {
-          window.history.pushState(null, '', '/admin-dashboard');
-          window.dispatchEvent(new Event('popstate'));
-        } catch (e) {
-          window.location.href = '/admin-dashboard';
+        if (onLoginSuccess) {
+          onLoginSuccess();
+        } else {
+          try {
+            window.history.pushState(null, '', '/admin-dashboard');
+            window.dispatchEvent(new Event('popstate'));
+          } catch (e) {
+            window.location.href = '/admin-dashboard';
+          }
         }
       } else {
-        setError("Invalid User ID or Password.");
+        setError(data.error || "Invalid User ID or Password.");
       }
     } catch(err) {
       setError("Invalid User ID or Password.");
@@ -233,11 +251,15 @@ export function AdminPortal({ theme: externalTheme, isLoginMode = false }: Admin
     localStorage.removeItem('auth_token');
     localStorage.removeItem('admin_session');
     localStorage.removeItem('clinic_admin_user');
-    try {
-      window.history.pushState(null, '', '/admin-login');
-      window.dispatchEvent(new Event('popstate'));
-    } catch (e) {
-      window.location.href = '/admin-login';
+    if (onLogoutSuccess) {
+      onLogoutSuccess();
+    } else {
+      try {
+        window.history.pushState(null, '', '/admin-login');
+        window.dispatchEvent(new Event('popstate'));
+      } catch (e) {
+        window.location.href = '/admin-login';
+      }
     }
   };
 

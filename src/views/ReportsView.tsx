@@ -43,6 +43,7 @@ export function ReportsView({ theme }: { theme: Theme }) {
   const [searchType, setSearchType] = useState<'name' | 'mobile'>('name');
   const [isPatientSearched, setIsPatientSearched] = useState(false);
   const [selectedPatient, setSelectedPatient] = useState<{ patientName: string, mobileNumber: string } | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const fetchReportData = async () => {
     try {
@@ -58,6 +59,7 @@ export function ReportsView({ theme }: { theme: Theme }) {
 
   useEffect(() => {
     fetchReportData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useRealtimeUpdates(['bills'], () => {
@@ -97,14 +99,15 @@ export function ReportsView({ theme }: { theme: Theme }) {
 
   const getFilteredBillsForActiveTab = useCallback(() => {
     const now = new Date();
+    let result = [];
     if (activeTab === 'daily') {
       const todayString = format(now, 'yyyy-MM-dd');
-      return bills.filter(b => format(new Date(b.createdAt), 'yyyy-MM-dd') === todayString);
+      result = bills.filter(b => format(new Date(b.createdAt), 'yyyy-MM-dd') === todayString);
     } else if (activeTab === 'weekly') {
       const startDate = new Date(weeklyStart);
       const endDate = new Date(startDate);
       endDate.setDate(endDate.getDate() + 6);
-      return bills.filter(b => {
+      result = bills.filter(b => {
         const d = new Date(b.createdAt);
         return d >= startDate && d <= endDate;
       });
@@ -112,7 +115,7 @@ export function ReportsView({ theme }: { theme: Theme }) {
       const date = new Date(selectedYearMonth, selectedMonth, 1);
       const startDate = startOfMonth(date);
       const endDate = endOfMonth(date);
-      return bills.filter(b => {
+      result = bills.filter(b => {
         const d = new Date(b.createdAt);
         return d >= startDate && d <= endDate;
       });
@@ -120,7 +123,7 @@ export function ReportsView({ theme }: { theme: Theme }) {
       const date = new Date(selectedYear, 0, 1);
       const startDate = startOfYear(date);
       const endDate = endOfYear(date);
-      return bills.filter(b => {
+      result = bills.filter(b => {
         const d = new Date(b.createdAt);
         return d >= startDate && d <= endDate;
       });
@@ -129,12 +132,16 @@ export function ReportsView({ theme }: { theme: Theme }) {
       startDate.setHours(0, 0, 0, 0);
       const endDate = new Date(customEnd);
       endDate.setHours(23, 59, 59, 999);
-      return bills.filter(b => {
+      result = bills.filter(b => {
         const d = new Date(b.createdAt);
         return d >= startDate && d <= endDate;
       });
     }
-    return [];
+    return result.sort((a, b) => {
+      const numA = parseInt((a.billNumber || '').replace(/[^0-9]/g, ''), 10) || 0;
+      const numB = parseInt((b.billNumber || '').replace(/[^0-9]/g, ''), 10) || 0;
+      return numA - numB;
+    });
   }, [bills, activeTab, weeklyStart, selectedYearMonth, selectedMonth, selectedYear, customStart, customEnd, isCustomSearched]);
 
   const activeFilteredBills = useMemo(() => getFilteredBillsForActiveTab(), [getFilteredBillsForActiveTab]);
@@ -155,6 +162,7 @@ export function ReportsView({ theme }: { theme: Theme }) {
   }, [activeFilteredBills]);
 
   const generatePDF = async (mode: 'download' | 'preview') => {
+    try {
     let filteredBills = getFilteredBillsForActiveTab();
     let title = "";
     const now = new Date();
@@ -273,9 +281,14 @@ export function ReportsView({ theme }: { theme: Theme }) {
        headers: { 'Content-Type': 'application/json' },
        body: JSON.stringify({ reportType: activeTab })
     }).catch(() => {});
+    } catch (e) {
+      setErrorMessage("PDF generation failed. Please check your browser settings or try again.");
+      setTimeout(() => setErrorMessage(null), 3000);
+    }
   };
 
   const downloadPatientHistoryPDF = async (patient: any, history: any[]) => {
+    try {
     const doc = new jsPDF({ compress: true });
     const now = new Date();
     
@@ -362,6 +375,10 @@ export function ReportsView({ theme }: { theme: Theme }) {
     }
     
     doc.save(`Patient_Details_${patient.patientName.replace(/[^a-zA-Z0-9]/g, '_')}.pdf`);
+    } catch (e) {
+      setErrorMessage("Patient history PDF generation failed. Please try again.");
+      setTimeout(() => setErrorMessage(null), 3000);
+    }
   };
 
   const handleBillingSearch = () => {
@@ -377,13 +394,22 @@ export function ReportsView({ theme }: { theme: Theme }) {
       if (billingSearchType === 'mobileNumber') return b.mobileNumber?.toLowerCase().includes(lowerQuery);
       if (billingSearchType === 'doctorName') return b.doctorName?.toLowerCase().includes(lowerQuery);
       return false;
+    }).sort((a, b) => {
+      const numA = parseInt((a.billNumber || '').replace(/[^0-9]/g, ''), 10) || 0;
+      const numB = parseInt((b.billNumber || '').replace(/[^0-9]/g, ''), 10) || 0;
+      return numA - numB;
     });
     setBillingSearchResults(results);
     setIsBillingSearched(true);
   };
 
   const generateBillingPDF = async (bill: any) => {
-    await generateSharedBillingPDF(bill, logoUrl);
+    try {
+      await generateSharedBillingPDF(bill, logoUrl);
+    } catch (e) {
+      setErrorMessage("Bill PDF generation failed. Please try again.");
+      setTimeout(() => setErrorMessage(null), 3000);
+    }
   };
 
   return (
@@ -393,6 +419,12 @@ export function ReportsView({ theme }: { theme: Theme }) {
         <h2 className={clsx("text-3xl font-display font-bold tracking-tight", isLight ? "text-black" : "text-white")}>Reports Module</h2>
         <p className={clsx("text-sm mt-1 mb-6", isLight ? "text-black" : "text-slate-400")}>Generate PDF reports directly from the central database</p>
       </div>
+
+      {errorMessage && (
+        <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-500 text-sm font-semibold animate-in fade-in duration-200">
+          {errorMessage}
+        </div>
+      )}
 
       <div className="w-full max-w-xs mb-4">
         <select
@@ -963,7 +995,11 @@ export function ReportsView({ theme }: { theme: Theme }) {
                   const patientHistory = bills.filter(b => 
                     (b.patientName || '').trim().toLowerCase() === (selectedPatient.patientName || '').trim().toLowerCase() &&
                     (b.mobileNumber || '').trim() === (selectedPatient.mobileNumber || '').trim()
-                  ).sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+                  ).sort((a, b) => {
+                    const numA = parseInt((a.billNumber || '').replace(/[^0-9]/g, ''), 10) || 0;
+                    const numB = parseInt((b.billNumber || '').replace(/[^0-9]/g, ''), 10) || 0;
+                    return numA - numB;
+                  });
 
                   return (
                     <div className="space-y-6">

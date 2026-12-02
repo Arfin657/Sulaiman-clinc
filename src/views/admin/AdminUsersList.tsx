@@ -125,7 +125,7 @@ export function AdminUsersList({ themeName, roleName }: { themeName: string, rol
       });
       if (!res.ok) {
         const errData = await res.json();
-        alert(errData.error || `Failed to delete ${roleName}`);
+        alert("Something went wrong. Please try again.");
         return;
       }
       fetchUsers();

@@ -54,7 +54,7 @@ export function MedicinesView({ theme, role, user }: MedicinesViewProps) {
   // Category filter
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
 
-  const medicineTypes = useMemo(() => ['Tablet', 'Syrup', 'Injection', 'Capsule', 'Drops', 'Cream', 'Ointment', 'Powder', 'Others', 'Fees'], []);
+  const medicineTypes = useMemo(() => ['Tablet', 'Syrup', 'Injection', 'Capsule', 'Drops', 'Cream', 'Ointment', 'Powder', 'Soap', 'Others', 'Fees'], []);
 
   const inputClass = clsx(
     "w-full rounded-xl px-4 py-3 text-sm focus:outline-none transition-colors border",
@@ -86,6 +86,7 @@ export function MedicinesView({ theme, role, user }: MedicinesViewProps) {
 
   useEffect(() => {
     fetchMedicines();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Supabase Realtime synchronization
@@ -193,19 +194,34 @@ export function MedicinesView({ theme, role, user }: MedicinesViewProps) {
       return;
     }
 
+    const parsedStock = parseInt(editStock, 10);
+    const parsedGodownStock = parseInt(editGodownStock, 10);
+    const parsedPrice = parseFloat(editPrice);
+
+    if (editType !== 'Fees' && (parsedStock < 0 || parsedGodownStock < 0)) {
+      setErrorMessage("Stock values cannot be negative.");
+      return;
+    }
+
+    if (parsedPrice < 0) {
+      setErrorMessage("Price cannot be negative.");
+      return;
+    }
+
     try {
       setIsSubmitting(true);
       const finalEditType = editType === 'Others' ? editCustomType : editType;
+      
       const response = await fetch(`/api/medicines/${mId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          name: editName,
-          type: finalEditType,
-          expiry: editType === 'Fees' ? '2099-12-31' : editExpiry,
-          price: parseFloat(editPrice),
-          stock: editType === 'Fees' ? 0 : parseInt(editStock, 10),
-          godownStock: editType === 'Fees' ? 0 : parseInt(editGodownStock, 10),
+          medicineName: editName.trim(),
+          medicineType: finalEditType.trim(),
+          expiryDate: editType === 'Fees' ? '2099-12-31' : editExpiry,
+          mrpPrice: parsedPrice,
+          stockQuantity: editType === 'Fees' ? 0 : parsedStock,
+          godownStock: editType === 'Fees' ? 0 : parsedGodownStock,
           user: user
         })
       });
@@ -216,6 +232,8 @@ export function MedicinesView({ theme, role, user }: MedicinesViewProps) {
 
       setEditingId(null);
       await fetchMedicines();
+      setAddSuccessMessage("Medicine and stock updated successfully.");
+      setTimeout(() => setAddSuccessMessage(null), 4000);
     } catch (err: any) {
       setErrorMessage("Something went wrong. Please try again.");
     } finally {
@@ -805,7 +823,7 @@ export function MedicinesView({ theme, role, user }: MedicinesViewProps) {
                           disabled={isSubmitting}
                           className={clsx("px-4 py-2 rounded-lg font-bold text-sm flex-1", isLight ? "bg-emerald-100 text-emerald-700" : "bg-emerald-500/20 text-emerald-400")}
                         >
-                          {isSubmitting ? 'Saving...' : 'Save'}
+                          {isSubmitting ? 'Updating...' : 'Update Medicine'}
                         </button>
                       </div>
                     </div>

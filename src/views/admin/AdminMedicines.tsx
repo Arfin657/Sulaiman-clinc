@@ -95,7 +95,7 @@ export function AdminMedicines({ themeName, user = { id: 1, role: 'admin', fullN
         setTimeout(() => setSuccessMsg(''), 4000);
         handleResetMed();
         fetchMeds();
-        setActiveTab('all');
+        // setActiveTab('all');
       } else {
         setErrorMsg('Something went wrong. Please try again.');
         setTimeout(() => setErrorMsg(''), 4000);
@@ -153,7 +153,7 @@ export function AdminMedicines({ themeName, user = { id: 1, role: 'admin', fullN
         setTimeout(() => setSuccessMsg(''), 3000);
         fetchMeds();
         fetchPurchases();
-        setActiveTab('history');
+        // setActiveTab('history');
         // reset
         setSupplierName(''); setVehicleNumber(''); setInvoiceNumber(''); setRemarks(''); setDeliveredBy('');
         setPurchaseItems([{ medicineId: '', medicineName: '', medicineType: 'Tablet', quantity: 1, unitPrice: 0, totalPrice: 0 }]);

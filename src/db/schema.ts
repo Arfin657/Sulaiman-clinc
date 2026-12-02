@@ -58,7 +58,6 @@ export const medicines = pgTable('medicines', {
 // 2.1 Purchases Table
 export const purchases = pgTable('purchases', {
   id: serial('id').primaryKey(),
-  supplierName: varchar('supplier_name', { length: 255 }).notNull(),
   companyName: varchar('company_name', { length: 255 }),
   receivedDate: timestamp('received_date').notNull(),
   receivedTime: varchar('received_time', { length: 20 }),
@@ -66,7 +65,8 @@ export const purchases = pgTable('purchases', {
   vehicleNumber: varchar('vehicle_number', { length: 50 }),
   invoiceNumber: varchar('invoice_number', { length: 100 }).notNull(),
   totalAmount: numeric('total_amount', { precision: 10, scale: 2 }).notNull(),
-  remarks: text('remarks'),
+  gstAmount: numeric('gst_amount', { precision: 10, scale: 2 }).default('0'),
+  discountAmount: numeric('discount_amount', { precision: 10, scale: 2 }).default('0'),
   createdBy: integer('created_by'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
@@ -78,8 +78,11 @@ export const purchaseItems = pgTable('purchase_items', {
   medicineId: integer('medicine_id').references(() => medicines.id, { onDelete: 'set null' }),
   medicineName: varchar('medicine_name', { length: 255 }).notNull(),
   medicineType: varchar('medicine_type', { length: 255 }),
+  pack: varchar('pack', { length: 255 }),
   quantity: integer('quantity').notNull(),
+  expiryDate: timestamp('expiry_date'),
   unitPrice: numeric('unit_price', { precision: 10, scale: 2 }).notNull(),
+  mrp: numeric('mrp', { precision: 10, scale: 2 }),
   totalPrice: numeric('total_price', { precision: 10, scale: 2 }).notNull(),
 });
 
@@ -199,6 +202,12 @@ export const stockHistory = pgTable('stock_history', {
   medicineName: varchar('medicine_name', { length: 255 }).notNull(),
   previousValue: text('previous_value'),
   newValue: text('new_value'),
+  oldPharmacyStock: integer('old_pharmacy_stock'),
+  newPharmacyStock: integer('new_pharmacy_stock'),
+  oldGodownStock: integer('old_godown_stock'),
+  newGodownStock: integer('new_godown_stock'),
+  oldTotalStock: integer('old_total_stock'),
+  newTotalStock: integer('new_total_stock'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 

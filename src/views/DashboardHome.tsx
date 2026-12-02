@@ -49,8 +49,14 @@ export function DashboardHome({ theme, role, user }: { theme: Theme; role: Role;
         const res = await fetch('/api/stock-history');
         if (res.ok) {
           const data = await res.json();
+          const todayStr = new Date().toISOString().split('T')[0];
           const filtered = data.filter((h: any) => {
-            if (!h.medicineName) return true;
+            if (!h.medicineName) return false;
+            
+            // Check if it's today
+            const hDateStr = new Date(h.createdAt).toISOString().split('T')[0];
+            if (hDateStr !== todayStr) return false;
+
             const nameLower = h.medicineName.toLowerCase();
             return !(
               nameLower.includes('fee') || 
@@ -60,7 +66,7 @@ export function DashboardHome({ theme, role, user }: { theme: Theme; role: Role;
               nameLower.includes('charges')
             );
           });
-          setStockHistoryList(filtered.slice(0, 5)); // show recent 5 updates
+          setStockHistoryList(filtered); // show all today's updates
         }
       } catch (e) {
         // ignore
@@ -288,23 +294,38 @@ export function DashboardHome({ theme, role, user }: { theme: Theme; role: Role;
           <div className="overflow-x-auto w-full">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className={clsx("text-xs uppercase tracking-wider border-b", isLight ? "text-black border-slate-200" : "text-slate-400 border-white/10")}>
+                <tr className={clsx("text-xs uppercase tracking-wider border-b whitespace-nowrap", isLight ? "text-black border-slate-200" : "text-slate-400 border-white/10")}>
                   <th className="pb-3 pt-2 px-4 font-semibold">Medicine Name</th>
-                  <th className="pb-3 pt-2 px-4 font-semibold">Updated By</th>
-                  <th className="pb-3 pt-2 px-4 font-semibold">Role</th>
                   <th className="pb-3 pt-2 px-4 font-semibold">Updated Field</th>
                   <th className="pb-3 pt-2 px-4 font-semibold">Old Value</th>
                   <th className="pb-3 pt-2 px-4 font-semibold">New Value</th>
+                  <th className="pb-3 pt-2 px-4 font-semibold">Old Pharmacy Stock</th>
+                  <th className="pb-3 pt-2 px-4 font-semibold">New Pharmacy Stock</th>
+                  <th className="pb-3 pt-2 px-4 font-semibold">Old Godown Stock</th>
+                  <th className="pb-3 pt-2 px-4 font-semibold">New Godown Stock</th>
+                  <th className="pb-3 pt-2 px-4 font-semibold">Old Total Stock</th>
+                  <th className="pb-3 pt-2 px-4 font-semibold">New Total Stock</th>
+                  <th className="pb-3 pt-2 px-4 font-semibold">Updated By</th>
+                  <th className="pb-3 pt-2 px-4 font-semibold">Role</th>
                   <th className="pb-3 pt-2 px-4 font-semibold">Date</th>
                   <th className="pb-3 pt-2 px-4 font-semibold">Time</th>
                 </tr>
               </thead>
               <tbody className={clsx("text-sm", isLight ? "text-black" : "text-slate-300")}>
                 {stockHistoryList.map((record) => (
-                  <tr key={record.id} className={clsx("border-b last:border-0 transition-colors", 
+                  <tr key={record.id} className={clsx("border-b last:border-0 transition-colors whitespace-nowrap", 
                     isLight ? "border-slate-100 hover:bg-slate-50" : "border-white/5 hover:bg-white/5"
                   )}>
                     <td className="py-4 px-4 font-semibold">{record.medicineName}</td>
+                    <td className="py-4 px-4 text-cyan-500 font-semibold">{record.updatedField || record.action || 'Edit'}</td>
+                    <td className="py-4 px-4 text-orange-500 font-mono font-medium">{record.previousValue || '--'}</td>
+                    <td className="py-4 px-4 text-emerald-500 font-mono font-bold">{record.newValue || '--'}</td>
+                    <td className="py-4 px-4 font-mono">{record.oldPharmacyStock !== null ? record.oldPharmacyStock : '--'}</td>
+                    <td className="py-4 px-4 font-mono">{record.newPharmacyStock !== null ? record.newPharmacyStock : '--'}</td>
+                    <td className="py-4 px-4 font-mono">{record.oldGodownStock !== null ? record.oldGodownStock : '--'}</td>
+                    <td className="py-4 px-4 font-mono">{record.newGodownStock !== null ? record.newGodownStock : '--'}</td>
+                    <td className="py-4 px-4 font-mono">{record.oldTotalStock !== null ? record.oldTotalStock : '--'}</td>
+                    <td className="py-4 px-4 font-mono">{record.newTotalStock !== null ? record.newTotalStock : '--'}</td>
                     <td className="py-4 px-4">{record.userName}</td>
                     <td className="py-4 px-4">
                       <span className={clsx("px-2 py-0.5 text-[10px] font-bold rounded-md uppercase tracking-wider",
@@ -315,16 +336,13 @@ export function DashboardHome({ theme, role, user }: { theme: Theme; role: Role;
                         {record.userRole}
                       </span>
                     </td>
-                    <td className="py-4 px-4 font-medium">{record.updatedField || '--'}</td>
-                    <td className="py-4 px-4 text-rose-500 font-mono font-medium">{record.previousValue || '--'}</td>
-                    <td className="py-4 px-4 text-emerald-500 font-mono font-bold">{record.newValue || '--'}</td>
                     <td className="py-4 px-4">{safeDateStr(record.createdAt)}</td>
                     <td className="py-4 px-4 font-mono text-xs">{safeTimeStr(record.createdAt)}</td>
                   </tr>
                 ))}
                 {stockHistoryList.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="py-12 text-center text-sm opacity-55">
+                    <td colSpan={14} className="py-12 text-center text-sm opacity-55">
                       No stock history records found.
                     </td>
                   </tr>

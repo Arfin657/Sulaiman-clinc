@@ -1,0 +1,2 @@
+sed -i 's@<div>\n                        <label className="block text-xs uppercase font-bold text-slate-500 mb-1">Product Amount (₹)</label>@</div>\n                      <div>\n                        <label className="block text-xs uppercase font-bold text-slate-500 mb-1">Product Amount (₹)</label>@g' src/views/StocksView.tsx
+sed -i 's@<div>\n                      </div>\n                      <div>@<div>@g' src/views/StocksView.tsx

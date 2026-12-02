@@ -244,7 +244,7 @@ export default function App() {
   if (currentPath === '/admin-login') {
     return (
       <React.Suspense fallback={<div className="min-h-screen bg-slate-950 flex justify-center items-center"><div className="w-8 h-8 rounded-full border-b-2 border-cyan-500 animate-spin"></div></div>}>
-        <AdminPortal theme={theme} isLoginMode={true} />
+        <AdminPortal theme={theme} isLoginMode={true} onLoginSuccess={() => setCurrentPath('/admin-dashboard')} />
       </React.Suspense>
     );
   }
@@ -253,7 +253,7 @@ export default function App() {
     if (localStorage.getItem('admin_session') === 'true') {
       return (
         <React.Suspense fallback={<div className="min-h-screen bg-slate-950 flex justify-center items-center"><div className="w-8 h-8 rounded-full border-b-2 border-cyan-500 animate-spin"></div></div>}>
-          <AdminPortal theme={theme} isLoginMode={false} />
+          <AdminPortal theme={theme} isLoginMode={false} onLogoutSuccess={() => setCurrentPath('/admin-login')} />
         </React.Suspense>
       );
     } else {

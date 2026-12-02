@@ -21,7 +21,15 @@ export function LoginForm({ theme, portal, onLogin, onSwitchPortal }: LoginFormP
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('expired') === 'true') {
+        return "Your session has expired. Please log in again.";
+      }
+    } catch (e) {}
+    return null;
+  });
   const [isLoading, setIsLoading] = useState(false);
 
   const themeStyles = getThemeClasses(theme);
@@ -70,7 +78,7 @@ export function LoginForm({ theme, portal, onLogin, onSwitchPortal }: LoginFormP
 
       const data = await res.json();
       if (!res.ok) {
-        setError("Invalid User ID or Password.");
+        setError(data.error || "Invalid User ID or Password.");
         setIsLoading(false);
         return;
       }
@@ -82,7 +90,6 @@ export function LoginForm({ theme, portal, onLogin, onSwitchPortal }: LoginFormP
       // Successful login
       onLogin(data.user.role, data.user);
     } catch (err) {
-      
       setError("Invalid User ID or Password.");
     } finally {
       setIsLoading(false);

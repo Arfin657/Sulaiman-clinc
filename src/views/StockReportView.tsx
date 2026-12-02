@@ -33,7 +33,7 @@ export function StockReportView({ theme, role }: StockReportViewProps) {
       const data = await res.json();
       setReportData(data);
     } catch (e) {
-      console.error(e);
+      
     }
   };
 
@@ -62,7 +62,7 @@ export function StockReportView({ theme, role }: StockReportViewProps) {
 
       doc.save(`${title.replace(/\s+/g, '_').toLowerCase()}.pdf`);
     } catch (e) {
-      console.error(e);
+      
     }
   };
 

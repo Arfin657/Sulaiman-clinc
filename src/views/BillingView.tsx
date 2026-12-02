@@ -113,6 +113,7 @@ export function BillingView({ theme, role, user }: BillingViewProps) {
 
   useEffect(() => {
     fetchData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Supabase Realtime synchronization
@@ -132,7 +133,7 @@ export function BillingView({ theme, role, user }: BillingViewProps) {
     const isFee = isFeeItem(med.id);
     // Check if stock is 0
     if (!isFee && med.stockQuantity <= 0) {
-      alert(`Insufficient stock available`);
+      setErrorMessage("Insufficient stock available"); setTimeout(() => setErrorMessage(null), 3000);
       return;
     }
 
@@ -140,7 +141,7 @@ export function BillingView({ theme, role, user }: BillingViewProps) {
     const exists = selectedItems.find(item => item.medicineId === med.id);
     if (exists) {
       if (!isFee && exists.quantity >= med.stockQuantity) {
-        alert(`Insufficient stock available`);
+        setErrorMessage("Insufficient stock available"); setTimeout(() => setErrorMessage(null), 3000);
         return;
       }
       setSelectedItems(prev => prev.map(item => 
@@ -172,7 +173,7 @@ export function BillingView({ theme, role, user }: BillingViewProps) {
     if (isNaN(qty)) return;
     
     if (!isFee && qty > maxStock) {
-      alert(`Insufficient Stock Available`);
+      setErrorMessage("Insufficient Stock Available"); setTimeout(() => setErrorMessage(null), 3000);
       return;
     }
     setSelectedItems(prev => prev.map(item => 
@@ -214,26 +215,31 @@ export function BillingView({ theme, role, user }: BillingViewProps) {
   };
 
   const generateInvoicePDF = async (bill: any) => {
-    await generateSharedBillingPDF(bill, logoUrl);
+    try {
+      await generateSharedBillingPDF(bill, logoUrl);
+    } catch (e) {
+      setErrorMessage("PDF generation failed. Please check browser settings or try again.");
+      setTimeout(() => setErrorMessage(null), 3000);
+    }
   };
 
   const handleSubmitBill = async () => {
     if (isSubmitting) return;
     if (!patientName.trim()) {
-      alert("Please specify Patient Name.");
+      setErrorMessage("Please specify Patient Name."); setTimeout(() => setErrorMessage(null), 3000);
       return;
     }
     if (!paymentMethod) {
-      alert("Please select a Payment Method (Cash or UPI).");
+      setErrorMessage("Please select a Payment Method (Cash or UPI)."); setTimeout(() => setErrorMessage(null), 3000);
       return;
     }
     if (selectedItems.length === 0) {
-      alert("Please add at least one medicine item to bill.");
+      setErrorMessage("Please add at least one medicine item to bill."); setTimeout(() => setErrorMessage(null), 3000);
       return;
     }
     const invalidQty = selectedItems.find(item => !item.quantity || item.quantity <= 0);
     if (invalidQty) {
-      alert("Please enter a valid quantity for all items.");
+      setErrorMessage("Please enter a valid quantity for all items."); setTimeout(() => setErrorMessage(null), 3000);
       return;
     }
 
@@ -279,7 +285,7 @@ export function BillingView({ theme, role, user }: BillingViewProps) {
       handleFormReset();
       await fetchData();
     } catch (err: any) {
-      alert("Something went wrong. Please try again.");
+      setErrorMessage("Something went wrong. Please try again."); setTimeout(() => setErrorMessage(null), 3000);
     } finally {
       setIsSubmitting(false);
     }
@@ -305,7 +311,7 @@ export function BillingView({ theme, role, user }: BillingViewProps) {
     
     const invalidQty = editingItems.find(item => !item.quantity || item.quantity <= 0);
     if (invalidQty) {
-      alert("Please enter a valid quantity for all items.");
+      setErrorMessage("Please enter a valid quantity for all items."); setTimeout(() => setErrorMessage(null), 3000);
       return;
     }
 
@@ -343,7 +349,8 @@ export function BillingView({ theme, role, user }: BillingViewProps) {
           paymentMethod: selectedBillToEdit.paymentMethod,
           items: editingItems,
           performerId: user?.id,
-          performerRole: role
+          performerRole: role,
+          createdAt: selectedBillToEdit.createdAt
         })
       });
 
@@ -351,11 +358,11 @@ export function BillingView({ theme, role, user }: BillingViewProps) {
         throw new Error("Unable to save edits.");
       }
 
-      alert("Bill generated successfully.");
+      setErrorMessage("Bill action successful."); setTimeout(() => setErrorMessage(null), 3000);
       setSelectedBillToEdit(null);
       await fetchData();
     } catch (err: any) {
-      alert("Something went wrong. Please try again.");
+      setErrorMessage("Something went wrong. Please try again."); setTimeout(() => setErrorMessage(null), 3000);
     }
   };
 
@@ -370,11 +377,11 @@ export function BillingView({ theme, role, user }: BillingViewProps) {
         throw new Error("Could not execute deletion request.");
       }
 
-      alert("Bill generated successfully.");
+      setErrorMessage("Bill action successful."); setTimeout(() => setErrorMessage(null), 3000);
       setConfirmDelete(null);
       await fetchData();
     } catch (err: any) {
-      alert("Something went wrong. Please try again.");
+      setErrorMessage("Something went wrong. Please try again."); setTimeout(() => setErrorMessage(null), 3000);
     }
   };
 
@@ -472,8 +479,17 @@ export function BillingView({ theme, role, user }: BillingViewProps) {
       )}
 
       {errorMessage && (
-        <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-500 text-sm flex items-center gap-2">
-          <AlertCircle className="w-5 h-5 animate-bounce" /> {errorMessage}
+        <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-500 text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-5 h-5 animate-bounce flex-shrink-0" />
+            <span>{errorMessage}</span>
+          </div>
+          <button 
+            onClick={() => fetchData()}
+            className="px-3 py-1.5 bg-red-500 hover:bg-red-600 active:scale-95 text-white font-semibold rounded-lg text-xs transition-all flex-shrink-0 shadow-sm shadow-red-500/20"
+          >
+            Retry Sync
+          </button>
         </div>
       )}
 
@@ -624,17 +640,15 @@ export function BillingView({ theme, role, user }: BillingViewProps) {
                             <option value="Other">Other</option>
                           </select>
                         </div>
-                        {(role?.toLowerCase() === 'admin' || role === 'Admin') && (
-                          <div>
-                            <label className={labelClass}>Billing Date</label>
-                            <input 
-                              type="date" 
-                              value={billingDate}
-                              onChange={(e) => setBillingDate(e.target.value)}
-                              className={inputClass} 
-                            />
-                          </div>
-                        )}
+                        <div>
+                          <label className={labelClass}>Billing Date</label>
+                          <input 
+                            type="date" 
+                            value={billingDate}
+                            onChange={(e) => setBillingDate(e.target.value)}
+                            className={inputClass} 
+                          />
+                        </div>
                       </div>
                     </div>
                     
@@ -994,6 +1008,15 @@ export function BillingView({ theme, role, user }: BillingViewProps) {
                           <option value="Dr. S. Rajathy Fathima">Dr. S. Rajathy Fathima</option>
                         </select>
                       )}
+                    </div>
+                    <div>
+                      <label className={labelClass}>Billing Date</label>
+                      <input 
+                        type="date" 
+                        value={selectedBillToEdit.createdAt ? format(new Date(selectedBillToEdit.createdAt), 'yyyy-MM-dd') : ''}
+                        onChange={(e) => setSelectedBillToEdit({ ...selectedBillToEdit, createdAt: e.target.value })}
+                        className={inputClass} 
+                      />
                     </div>
                     {editingItems.some(item => {
                         const med = medicinesList.find(m => m.id === item.medicineId);

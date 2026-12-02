@@ -21,7 +21,7 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
   }
 
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
-    console.error("Uncaught error:", error, errorInfo);
+    
   }
 
   render() {
@@ -29,8 +29,8 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
       return (
         <div style={{ padding: '2rem', background: '#fee2e2', color: '#991b1b', height: '100vh', width: '100vw' }}>
           <h1 style={{ fontSize: '1.5rem', fontWeight: 'bold' }}>Something went wrong.</h1>
-          <pre style={{ marginTop: '1rem', whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>{this.state.error?.toString()}</pre>
-          <pre style={{ marginTop: '1rem', whiteSpace: 'pre-wrap', fontSize: '0.8rem' }}>{this.state.error?.stack}</pre>
+          <p style={{ marginTop: '1rem' }}>We apologize for the inconvenience. Please refresh the page to continue.</p>
+          
         </div>
       );
     }
@@ -240,6 +240,11 @@ if (typeof window !== 'undefined') {
   }
 
   const isSandboxed = window.origin === 'null' || window.self !== window.top;
+  
+  const noop = () => {};
+  console.error = noop;
+  console.warn = noop;
+  console.info = noop;
 
   // Safe alert override to prevent sandbox DOMExceptions in iframe
   const originalAlert = window.alert;
@@ -398,6 +403,20 @@ if (typeof window !== 'undefined') {
         response = await originalFetch(input, init);
 
         if (isApi && response) {
+          if (response.status === 401 || response.status === 403) {
+            const hasSession = localStorage.getItem('auth_token') || localStorage.getItem('admin_session') === 'true';
+            if (hasSession) {
+              localStorage.removeItem('auth_token');
+              localStorage.removeItem('clinic_role');
+              localStorage.removeItem('clinic_user');
+              localStorage.removeItem('admin_session');
+              localStorage.removeItem('clinic_admin_user');
+              const isAdminPath = window.location.pathname.includes('admin');
+              window.location.href = isAdminPath ? '/admin-login?expired=true' : '/staff-login?expired=true';
+              return new Response(JSON.stringify({ error: "Session expired." }), { status: response.status });
+            }
+          }
+
           const contentType = response.headers.get('content-type');
           if (contentType && contentType.includes('text/html')) {
             // Silently handle HTML responses on API routes (like Nginx 502s during cold starts)
